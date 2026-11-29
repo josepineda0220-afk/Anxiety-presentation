@@ -57,7 +57,19 @@ export interface BackdropPalette {
   haze: string
   /** Strength of a light from behind the brain, so its edges stand off a dark wash. */
   rim: number
+  /** Colour of a sparkle's rays, and how far they take it on (0 keeps them white). */
+  glint: string
+  glintTint: number
+  /** Sparkle strength: above 1, glints flash more often and their rays show stronger. */
+  sparkleBoost: number
+  /** 0 to 1: the wash becomes a slowly moving field of red and green, like a live wallpaper. */
+  festive: number
+  /** Sparkle on this backdrop turns the dots into small snowflakes that fall. */
+  snowy: boolean
 }
+
+/** What most backdrops do with sparkle and the live field: white glints, no field, no snow. */
+const PLAIN_SPARKLE = { glint: '#ffffff', glintTint: 0, sparkleBoost: 1, festive: 0, snowy: false }
 
 export const BACKDROP_PALETTES: Record<BackdropTheme, BackdropPalette> = {
   blue: {
@@ -72,6 +84,7 @@ export const BACKDROP_PALETTES: Record<BackdropTheme, BackdropPalette> = {
     depth: 0,
     haze: '#3a4f88',
     rim: 0,
+    ...PLAIN_SPARKLE,
   },
   purple: {
     /** Deep lavender glow right behind the brain. */
@@ -85,6 +98,7 @@ export const BACKDROP_PALETTES: Record<BackdropTheme, BackdropPalette> = {
     depth: 0,
     haze: '#5e4390',
     rim: 0,
+    ...PLAIN_SPARKLE,
   },
   pink: {
     /** Soft pastel pink, a touch lighter behind the brain. */
@@ -99,6 +113,15 @@ export const BACKDROP_PALETTES: Record<BackdropTheme, BackdropPalette> = {
     depth: 0.55,
     haze: '#ffcfdd',
     rim: 0,
+    /**
+     * White glints vanish against pastel, so here the rays are deep raspberry around a white
+     * centre, flash more often, and show stronger.
+     */
+    glint: '#a3003f',
+    glintTint: 0.9,
+    sparkleBoost: 2,
+    festive: 0,
+    snowy: false,
   },
   black: {
     /**
@@ -114,6 +137,24 @@ export const BACKDROP_PALETTES: Record<BackdropTheme, BackdropPalette> = {
     depth: 1,
     haze: '#2a3550',
     rim: 2.4,
+    ...PLAIN_SPARKLE,
+  },
+  festive: {
+    /** Under the moving field; these show for a moment as it fades in or out. */
+    inner: '#3a0d16',
+    outer: '#0b2414',
+    glow: 1,
+    dust: '#ffffff',
+    dustOver: 0,
+    dustGain: 1.1,
+    depth: 0,
+    haze: '#2a1a1a',
+    rim: 0,
+    glint: '#ffffff',
+    glintTint: 0,
+    sparkleBoost: 1,
+    festive: 1,
+    snowy: true,
   },
 }
 
@@ -177,6 +218,7 @@ const backdropFragment = /* glsl */ `
   uniform float uDepth;
   uniform vec3 uHaze;
   uniform float uGlow;
+  uniform float uFestive;
   varying vec2 vUv;
   ${rippleChunk}
 
@@ -201,10 +243,39 @@ const backdropFragment = /* glsl */ `
     return v;
   }
 
+  // One soft pool of colour, wandering on a slow path of its own.
+  float pool(vec2 p, vec2 home, vec2 reach, vec2 rate, float phase, float size) {
+    vec2 at = home + reach * vec2(sin(uTime * rate.x + phase), cos(uTime * rate.y + phase * 1.7));
+    vec2 d = p - at;
+    float w = exp(-dot(d, d) / size);
+    return w * w;
+  }
+
+  // The red and green live wallpaper: pools of each colour drift past and through one another.
+  // Nothing but gradients: no edges, lines or shapes anywhere.
+  vec3 festiveField(vec2 uv) {
+    vec2 p = uv * vec2(uAspect, 1.0);
+    float a = uAspect;
+    vec3 red = vec3(0.62, 0.035, 0.07);
+    vec3 green = vec3(0.025, 0.34, 0.12);
+    float r1 = pool(p, vec2(0.25 * a, 0.7), vec2(0.22 * a, 0.25), vec2(0.11, 0.08), 0.0, 0.16);
+    float r2 = pool(p, vec2(0.8 * a, 0.25), vec2(0.18 * a, 0.22), vec2(0.07, 0.12), 2.1, 0.13);
+    float g1 = pool(p, vec2(0.75 * a, 0.75), vec2(0.2 * a, 0.2), vec2(0.09, 0.1), 4.2, 0.15);
+    float g2 = pool(p, vec2(0.2 * a, 0.25), vec2(0.2 * a, 0.24), vec2(0.13, 0.07), 1.3, 0.14);
+    float g3 = pool(p, vec2(0.5 * a, 0.5), vec2(0.35 * a, 0.3), vec2(0.05, 0.09), 5.4, 0.09);
+    // Squared, so each colour holds its own ground and the blend between them stays narrow.
+    float reds = (r1 + r2) * (r1 + r2);
+    float greens = (g1 + g2 + g3 * 0.8) * (g1 + g2 + g3 * 0.8);
+    // A deep base between the pools, so where neither colour is strong it goes dark, not brown.
+    vec3 base = vec3(0.05, 0.03, 0.035);
+    return (red * reds + green * greens + base * 0.12) / (reds + greens + 0.12);
+  }
+
   void main() {
     vec2 q = (vUv - uFocus) * vec2(uAspect, 1.0);
     float r = length(q);
     vec3 color = mix(uInner, uOuter, smoothstep(0.0, 1.3, r)) * uGlow;
+    if (uFestive > 0.001) color = mix(color, festiveField(vUv), uFestive);
 
     // Depth haze: two layers of fog drifting at different speeds, so it reads as volume, not a
     // texture. Strongest in a broad band around the brain, thinning toward the corners.
@@ -243,12 +314,19 @@ const dustVertex = /* glsl */ `
   uniform float uRipple;
   uniform float uDepth;
   uniform float uSparkle;
+  uniform float uBoost;
+  uniform float uSnow;
   varying float vAlpha;
   varying float vFar;
   varying float vGlint;
   varying float vHue;
   varying float vScale;
+  varying float vSpin;
   ${rippleChunk}
+
+  // The camera sits about here, looking down -z with a 26 degree field of view.
+  const float CAMERA_Z = 11.0;
+  const float HALF_VIEW = 0.231; // tan(13 degrees)
 
   void main() {
     float trip = fract(aMotion.x + uTime * aMotion.y);
@@ -260,29 +338,54 @@ const dustVertex = /* glsl */ `
     p.y += aWander.x * (cos(t * 0.8 + 0.4) + 0.5 * sin(t * 1.9 + 2.9));
     p.z += aWander.x * 0.8 * sin(t * 0.6 + 5.1);
 
+    // Snow: instead of flying toward the viewer, each flake keeps one depth and falls, swaying
+    // side to side. Near flakes fall faster across the screen than far ones, which shows the depth.
+    float layer = fract(aMotion.x * 7.31 + aWander.z * 0.173);
+    if (uSnow > 0.001) {
+      float z = mix(uFar, uNear, layer);
+      float dist = CAMERA_Z - z;
+      float halfHeight = HALF_VIEW * dist * 1.15;
+      float fall = 0.32 + 0.45 * fract(aWander.z * 2.93);
+      float drop = fract(aMotion.x * 3.17 + uTime * fall / (2.0 * halfHeight));
+      float sway = 0.35 * sin(uTime * (0.35 + aWander.y * 1.6) + aWander.z * 5.0) + 0.12 * sin(uTime * 1.7 + aWander.z * 9.0);
+      vec3 snow = vec3(position.x * dist / (CAMERA_Z - uFar) + sway, halfHeight * (1.0 - 2.0 * drop), z);
+      p = mix(p, snow, uSnow);
+    }
+    // How near the dot is, 0 far to 1 near: along its path, or the depth its flake falls at.
+    float nearness = mix(trip, layer, uSnow);
+    vSpin = aWander.z * 3.0 + uTime * (fract(aWander.z * 4.7) - 0.5) * 0.8;
+
     vec4 view = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * view;
 
     float size = aMotion.z * 40.0 * uPixelRatio / max(-view.z, 0.001);
     // Depth cues: near dots a little larger and brighter, far ones dimmer and lost in the haze.
-    size *= 1.0 + uDepth * 0.35 * trip;
-    vFar = uDepth * (1.0 - trip);
-    float fade = smoothstep(0.0, 0.15, trip) * (1.0 - smoothstep(0.86, 1.0, trip));
+    size *= 1.0 + uDepth * 0.35 * nearness;
+    vFar = uDepth * (1.0 - nearness);
+    // Flakes wrap round above and below the screen, so they need no fade at either end.
+    float fade = mix(smoothstep(0.0, 0.15, trip) * (1.0 - smoothstep(0.86, 1.0, trip)), 1.0, uSnow);
     float twinkle = 0.8 + 0.2 * sin(uTime * (0.7 + aWander.y * 4.0) + aWander.z * 7.0);
     // Glitter shimmers harder and faster than plain dust.
     float shimmer = 0.6 + 0.4 * sin(uTime * (2.2 + aWander.y * 9.0) + aWander.z * 11.0);
     twinkle = mix(twinkle, shimmer, uSparkle);
     vAlpha = aMotion.w * fade * twinkle;
-    vAlpha *= mix(1.0, 0.3 + 1.05 * trip, uDepth);
+    vAlpha *= mix(1.0, 0.3 + 1.05 * nearness, uDepth);
+    // Boosted sparkle shows every dot more strongly, not just the flashes.
+    vAlpha *= 1.0 + (uBoost - 1.0) * uSparkle * 0.9;
+    // Far snow is fainter than near snow.
+    vAlpha *= mix(1.0, 0.5 + 0.7 * layer, uSnow);
 
     // Sparkle: every so often a dot catches the light and flashes a little star. About half the
     // dots flash fully; the rest only glint faintly, so the field never looks uniform.
     float rate = 0.3 + 0.7 * fract(aWander.z * 3.7);
-    float flash = pow(max(0.0, sin(uTime * rate * 3.14159 + aWander.z * 13.0 + aMotion.x * 29.0)), 18.0);
-    float strong = step(0.5, fract(aWander.z * 5.3 + aMotion.x * 7.1));
-    vGlint = flash * uSparkle * (0.3 + 0.7 * strong);
+    // A boost makes flashes broader, so more are lit at once, and makes more of them strong.
+    float flash = pow(max(0.0, sin(uTime * rate * 3.14159 + aWander.z * 13.0 + aMotion.x * 29.0)), 18.0 / uBoost);
+    float strong = step(clamp(1.0 - 0.5 * uBoost, 0.05, 1.0), fract(aWander.z * 5.3 + aMotion.x * 7.1));
+    // Snowflakes do not flash.
+    vGlint = flash * uSparkle * (0.3 + 0.7 * strong) * (1.0 - uSnow);
     vHue = fract(aWander.z * 0.37 + aMotion.x * 1.9);
-    // The sprite grows to leave room for the star's rays; the core is drawn the same size as before.
+    // The sprite grows to leave room for the star's rays, or a snowflake's arms, in the same space;
+    // the core is drawn the same size as before.
     vScale = 1.0 + 3.5 * uSparkle;
 
     // A sprite under about 1.5 px flickers as it moves, so hold that size and dim it instead.
@@ -321,11 +424,42 @@ const dustFragment = /* glsl */ `
   uniform float uOver;
   uniform float uGain;
   uniform float uSparkle;
+  uniform float uBoost;
+  uniform float uSnow;
+  uniform vec3 uGlint;
+  uniform float uGlintTint;
   varying float vAlpha;
   varying float vFar;
   varying float vGlint;
   varying float vHue;
   varying float vScale;
+  varying float vSpin;
+
+  // A line segment's coverage: distance from a point to it, softened over the given width.
+  float stroke(vec2 q, vec2 a, vec2 b, float width) {
+    vec2 ab = b - a;
+    float t = clamp(dot(q - a, ab) / dot(ab, ab), 0.0, 1.0);
+    return exp(-pow(length(q - a - ab * t) / width, 2.0));
+  }
+
+  // A six-armed snowflake of the given radius, each arm with a pair of side branches.
+  float snowflake(vec2 c, float radius) {
+    float r = length(c);
+    if (r > radius * 1.1) return 0.0;
+    float sector = 1.0471976; // 60 degrees
+    float angle = atan(c.y, c.x) + vSpin;
+    float a = mod(angle + sector * 0.5, sector) - sector * 0.5;
+    // Turned so the nearest arm lies along +x, and folded so both of its sides look the same.
+    vec2 q = vec2(cos(a), abs(sin(a))) * r;
+    float w = radius * 0.085;
+    float arm = stroke(q, vec2(0.0), vec2(radius, 0.0), w);
+    float b = radius * 0.5;
+    float branch = stroke(q, vec2(b, 0.0), vec2(b, 0.0) + radius * 0.32 * vec2(0.5, 0.866), w * 0.9);
+    float tip = stroke(q, vec2(radius * 0.78, 0.0), vec2(radius * 0.78, 0.0) + radius * 0.18 * vec2(0.5, 0.866), w * 0.8);
+    float centre = exp(-r * r / (radius * radius * 0.04));
+    return max(max(arm, branch), max(tip, centre));
+  }
+
   void main() {
     // In units of the plain dot: the core spans -0.5 to 0.5, the sprite around it holds the rays.
     vec2 c = (gl_PointCoord - 0.5) * vScale;
@@ -334,24 +468,41 @@ const dustFragment = /* glsl */ `
 
     float reach = 0.5 * vScale;
     vec2 a = abs(c);
-    float rays = exp(-a.y * 26.0) * max(0.0, 1.0 - a.x / reach) + exp(-a.x * 26.0) * max(0.0, 1.0 - a.y / reach);
+    // Boosted, the rays are drawn thicker, so they hold up when laid over a light wash.
+    float thin = 26.0 / (uBoost * uBoost);
+    float rays = exp(-a.y * thin) * max(0.0, 1.0 - a.x / reach) + exp(-a.x * thin) * max(0.0, 1.0 - a.y / reach);
     // Fainter, shorter diagonal rays make it a glint rather than a plus sign.
     vec2 d = abs(vec2(c.x + c.y, c.x - c.y)) * 0.7071;
-    rays += 0.45 * (exp(-d.y * 30.0) * max(0.0, 1.0 - d.x / (reach * 0.55)) + exp(-d.x * 30.0) * max(0.0, 1.0 - d.y / (reach * 0.55)));
+    float thinner = 30.0 / (uBoost * uBoost);
+    rays += 0.45 * (exp(-d.y * thinner) * max(0.0, 1.0 - d.x / (reach * 0.55)) + exp(-d.x * thinner) * max(0.0, 1.0 - d.y / (reach * 0.55)));
     float halo = exp(-r * r * 9.0);
-    float alpha = vAlpha * (core * (1.0 + 3.0 * vGlint) + (rays * 2.2 + halo * 0.8) * vGlint);
+    float coreAlpha = vAlpha * core * (1.0 + 3.0 * vGlint * uBoost);
+    float rayAlpha = vAlpha * (rays * 2.2 + halo * 0.8) * vGlint * uBoost * uBoost;
 
     // Far dots take on the haze. Glitter is faintly iridescent, and flashes toward white.
     vec3 color = mix(uColor, uHaze, vFar * 0.7);
     vec3 iris = 0.5 + 0.5 * cos(6.28318 * (vHue + vec3(0.0, 0.33, 0.67)));
-    color *= mix(vec3(1.0), 0.65 + 0.5 * iris, 0.4 * uSparkle);
+    color *= mix(vec3(1.0), 0.65 + 0.5 * iris, 0.4 * uSparkle * (1.0 - uSnow));
     color = mix(color, vec3(1.0), clamp(vGlint * 1.5, 0.0, 0.9));
     // Past white at the peak of a flash, so the bloom pass gives it a glow even on a light wash.
     color *= 1.0 + 4.0 * vGlint;
+    // On a light wash the rays take a deep colour of their own, so the star still stands out.
+    vec3 rayColor = mix(color, uGlint, uGlintTint);
 
+    vec3 light = color * coreAlpha + rayColor * rayAlpha;
+    float alpha = coreAlpha + rayAlpha;
+
+    // Snow: the same sprite holds a small snowflake instead of a dot and its glint.
+    if (uSnow > 0.001) {
+      float flakeAlpha = vAlpha * 1.7 * snowflake(c, reach * 0.62);
+      light = mix(light, vec3(0.95, 0.97, 1.0) * flakeAlpha, uSnow);
+      alpha = mix(alpha, flakeAlpha, uSnow);
+    }
+
+    light *= uGain;
     alpha *= uGain;
     // Premultiplied: with uOver at 0 this adds light, at 1 it covers what is behind like paint.
-    gl_FragColor = vec4(color * alpha, min(alpha * uOver, 1.0));
+    gl_FragColor = vec4(light, min(alpha * uOver, 1.0));
   }
 `
 
@@ -393,6 +544,10 @@ function createDust() {
       uRipple: { value: 0 },
       uDepth: { value: 0 },
       uSparkle: { value: 0 },
+      uBoost: { value: 1 },
+      uSnow: { value: 0 },
+      uGlint: { value: new Color('#ffffff') },
+      uGlintTint: { value: 0 },
       uColor: { value: new Color('#ffffff') },
       uHaze: { value: new Color('#3a4f88') },
       uOver: { value: 0 },
@@ -433,6 +588,7 @@ export function Backdrop() {
         uTime: { value: 0 },
         uDepth: { value: initial.depth },
         uGlow: { value: initial.glow },
+        uFestive: { value: initial.festive },
         uHaze: { value: new Color(initial.haze) },
       },
       depthTest: false,
@@ -452,6 +608,10 @@ export function Backdrop() {
     made.material.uniforms.uOver.value = initial.dustOver
     made.material.uniforms.uGain.value = initial.dustGain
     made.material.uniforms.uSparkle.value = useStage.getState().particles === 'sparkle' ? 1 : 0
+    made.material.uniforms.uSnow.value = initial.snowy ? made.material.uniforms.uSparkle.value : 0
+    made.material.uniforms.uBoost.value = initial.sparkleBoost
+    made.material.uniforms.uGlint.value.set(initial.glint)
+    made.material.uniforms.uGlintTint.value = initial.glintTint
     return made
   }, [wash])
 
@@ -468,12 +628,17 @@ export function Backdrop() {
     easing.dampC(washed.uHaze.value, palette.haze, BACKDROP_SETTLE, dt)
     easing.damp(washed.uDepth, 'value', palette.depth, BACKDROP_SETTLE, dt)
     easing.damp(washed.uGlow, 'value', palette.glow, BACKDROP_SETTLE, dt)
+    easing.damp(washed.uFestive, 'value', palette.festive, BACKDROP_SETTLE, dt)
     washed.uTime.value = clock.elapsedTime
     const dusted = dust.material.uniforms
     easing.dampC(dusted.uColor.value, palette.dust, BACKDROP_SETTLE, dt)
     easing.damp(dusted.uOver, 'value', palette.dustOver, BACKDROP_SETTLE, dt)
     easing.damp(dusted.uGain, 'value', palette.dustGain, BACKDROP_SETTLE, dt)
     easing.damp(dusted.uSparkle, 'value', particles === 'sparkle' ? 1 : 0, BACKDROP_SETTLE, dt)
+    easing.damp(dusted.uSnow, 'value', palette.snowy && particles === 'sparkle' ? 1 : 0, BACKDROP_SETTLE, dt)
+    easing.damp(dusted.uBoost, 'value', palette.sparkleBoost, BACKDROP_SETTLE, dt)
+    easing.dampC(dusted.uGlint.value, palette.glint, BACKDROP_SETTLE, dt)
+    easing.damp(dusted.uGlintTint, 'value', palette.glintTint, BACKDROP_SETTLE, dt)
     if (scene.background instanceof Color) {
       easing.dampC(scene.background, palette.outer, BACKDROP_SETTLE, dt)
     }

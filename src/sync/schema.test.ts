@@ -107,9 +107,9 @@ describe('stored documents', () => {
     expect(arrangeLike(['a', 'b'], [])).toEqual(['a', 'b'])
   })
 
-  it('saves sparkle dots and the pink and black backdrops, and reads them back', () => {
+  it('saves sparkle dots and the pink, black and red & green backdrops, and reads them back', () => {
     expect(sectionToData({ ...SEED_SECTIONS[0], particles: 'plain' })).not.toHaveProperty('particles')
-    for (const backdrop of ['pink', 'black'] as const) {
+    for (const backdrop of ['pink', 'black', 'festive'] as const) {
       const data = sectionToData({ ...SEED_SECTIONS[0], backdrop, particles: 'sparkle' })
       expect(sectionFromDoc(data)).toMatchObject({ backdrop, particles: 'sparkle' })
     }

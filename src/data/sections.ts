@@ -2,10 +2,10 @@ import { IDLE_FOCUS, type Focus } from '../brain/regions'
 import type { TextBox } from '../deck/deckStore'
 import { MEDICATION_SLIDES, SEED_BOXES as MEDICATION_SEED_BOXES } from './medications'
 
-export type BackdropTheme = 'blue' | 'purple' | 'pink' | 'black'
+export type BackdropTheme = 'blue' | 'purple' | 'pink' | 'black' | 'festive'
 
 /** Every backdrop, for checking what comes back from storage. */
-export const BACKDROP_THEMES: readonly BackdropTheme[] = ['blue', 'purple', 'pink', 'black']
+export const BACKDROP_THEMES: readonly BackdropTheme[] = ['blue', 'purple', 'pink', 'black', 'festive']
 
 /**
  * What the background does around the cursor: the dots move out of its way ('part'), or rings

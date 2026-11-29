@@ -19,6 +19,7 @@ import { goToSection, goToSlide, stepSlide } from './slides'
 import { beginEditing, finishEditing } from './TextBox'
 import { mirrorShift } from './TextLayer'
 import { ConflictPrompt, HistoryPanel } from './SyncDialogs'
+import { useDockDrag } from './useDockDrag'
 import { noteToolbarPress } from './TextBox'
 
 const STYLES: { value: TextStyle; label: string }[] = [
@@ -50,6 +51,7 @@ const BACKDROPS: { value: BackdropTheme; label: string }[] = [
   { value: 'purple', label: 'Lavender' },
   { value: 'pink', label: 'Pink' },
   { value: 'black', label: 'Black' },
+  { value: 'festive', label: 'Red & Green' },
 ]
 
 const BRAIN_SIDES: { value: BrainSide; label: string }[] = [
@@ -192,6 +194,7 @@ function Toolbar({ onShowHistory }: { onShowHistory: () => void }) {
   const selected = useDeck((s) => s.boxes.find((box) => box.id === s.selectedId))
   const editingId = useDeck((s) => s.editingId)
   const [collapsed, setCollapsed] = useCollapsed()
+  const dock = useDockDrag(collapsed)
   const format = useDeck((s) => s.format)
   const textStyle = useDeck((s) => shownTextFormat(s, 'style'))
   const textColor = useDeck((s) => shownTextFormat(s, 'color'))
@@ -283,7 +286,8 @@ function Toolbar({ onShowHistory }: { onShowHistory: () => void }) {
 
   if (collapsed) {
     return (
-      <div className="toolbar-dock">
+      <div className="toolbar-dock" ref={dock.ref} style={dock.style} {...dock.handlers}>
+        <DockGrip />
         <motion.div
           className="toolbar toolbar-compact"
           role="toolbar"
@@ -334,7 +338,8 @@ function Toolbar({ onShowHistory }: { onShowHistory: () => void }) {
   }
 
   return (
-    <div className="toolbar-dock">
+    <div className="toolbar-dock" ref={dock.ref} style={dock.style} {...dock.handlers}>
+      <DockGrip />
       <motion.div
         className="toolbar-top"
         initial={{ opacity: 0 }}
@@ -832,6 +837,15 @@ function Choice<T extends string>({ label, value, options, onChange, children, s
           {children(option)}
         </button>
       ))}
+    </div>
+  )
+}
+
+/** The small bar on top of the tools that shows they can be dragged. */
+function DockGrip() {
+  return (
+    <div className="toolbar-grip" title="Drag to move the tools · Double-click to put them back">
+      <span />
     </div>
   )
 }
