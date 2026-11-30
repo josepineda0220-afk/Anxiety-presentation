@@ -95,7 +95,7 @@ export function buildDeck(payload) {
       const circuits = (slide.focus?.circuits ?? []).includes('cstc') ? ['cstc'] : []
       return { id: slide.id, title: slideTitle, focus: { regions, circuits }, ...(slide.side === 'left' && { side: 'left' }) }
     })
-    const backdrop = ['purple', 'pink', 'black'].includes(section.backdrop) ? section.backdrop : 'blue'
+    const backdrop = ['purple', 'pink', 'black', 'festive'].includes(section.backdrop) ? section.backdrop : 'blue'
     const cursorEffect = section.cursorEffect === 'ripple' || section.cursorEffect === 'off' ? section.cursorEffect : undefined
     const particles = section.particles === 'sparkle' ? 'sparkle' : undefined
     const content = { title, backdrop, ...(cursorEffect && { cursorEffect }), ...(particles && { particles }) }

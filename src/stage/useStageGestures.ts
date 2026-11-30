@@ -15,7 +15,7 @@ const TAP_MS = 450
 const SWIPE = { travel: 60, ms: 700, ratio: 1.5 }
 
 /** Text boxes, toolbars and dialogs keep their own clicks, drags and double clicks. */
-const UI = '.tb, .toolbar, .password-backdrop, button, input, textarea, select, a, [contenteditable="true"]'
+const UI = '.tb, .toolbar, .toolbar-grip, .toolbar-top, .password-backdrop, button, input, textarea, select, a, [contenteditable="true"]'
 const onUi = (target: EventTarget | null) => target instanceof Element && target.closest(UI) !== null
 
 interface Press {

@@ -108,7 +108,7 @@ service cloud.firestore {
         && (!('slideSides' in data) || isListOf(data.slideSides, count, ';', '(left)?(;(left)?){0,29}'))
         // A slide's own look, or '' where it uses the section's.
         && (!('slideBackdrops' in data)
-          || isListOf(data.slideBackdrops, count, ';', '(blue|purple|pink|black)?(;(blue|purple|pink|black)?){0,29}'))
+          || isListOf(data.slideBackdrops, count, ';', '(blue|purple|pink|black|festive)?(;(blue|purple|pink|black|festive)?){0,29}'))
         && (!('slideCursors' in data)
           || isListOf(data.slideCursors, count, ';', '(part|ripple|off)?(;(part|ripple|off)?){0,29}'))
         && (!('slideParticles' in data)
@@ -124,7 +124,7 @@ service cloud.firestore {
         && data.title is string
         && data.title.size() >= 1
         && data.title.size() <= 200
-        && data.backdrop in ['blue', 'purple', 'pink', 'black']
+        && data.backdrop in ['blue', 'purple', 'pink', 'black', 'festive']
         && (!('cursorEffect' in data) || data.cursorEffect in ['part', 'ripple', 'off'])
         && (!('particles' in data) || data.particles in ['plain', 'sparkle'])
         && data.deleted is bool

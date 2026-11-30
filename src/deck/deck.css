@@ -349,6 +349,47 @@
   pointer-events: none;
 }
 
+/* A small bar on top of the tools: drag it, or any empty part of a toolbar, to move them. */
+.toolbar-grip {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 64px;
+  height: 14px;
+  margin-bottom: -4px;
+  border-radius: 999px;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.toolbar-grip span {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 32%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
+  transition:
+    background-color 0.15s,
+    width 0.15s;
+}
+
+.toolbar-grip:hover span,
+.toolbar-grip:active span {
+  width: 44px;
+  background: rgb(255 255 255 / 60%);
+}
+
+.toolbar-grip:active {
+  cursor: grabbing;
+}
+
+/* Empty space on a toolbar drags the tools too, and a finger there must not scroll the page. */
+.toolbar,
+.toolbar-top {
+  touch-action: none;
+}
+
 .toolbar-top {
   display: flex;
   flex-wrap: wrap;
@@ -466,6 +507,10 @@
   background: #05060a;
 }
 
+.section-theme-dot[data-backdrop='festive'] {
+  background: linear-gradient(135deg, #c8102e 45%, #138a43 55%);
+}
+
 .section-rename-input {
   width: 140px;
   height: 28px;
@@ -488,6 +533,10 @@
 
 .backdrop-swatch[data-backdrop='pink'] {
   --swatch: linear-gradient(135deg, #fde4ec, #e7a3bb);
+}
+
+.backdrop-swatch[data-backdrop='festive'] {
+  --swatch: radial-gradient(circle at 25% 30%, #d11a35, transparent 65%), radial-gradient(circle at 75% 70%, #179a4c, transparent 65%), #200a0e;
 }
 
 .backdrop-swatch[data-backdrop='black'] {
