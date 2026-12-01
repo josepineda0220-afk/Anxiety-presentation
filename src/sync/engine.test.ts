@@ -239,7 +239,13 @@ function seedServer() {
   server.put('section', 'sec1', section('Intro'))
   server.put('box', 'b1', box('Fear'))
   server.put('box', 'b2', box('Worry'))
-  server.setIndex({ revision: 1, sectionOrder: ['sec1'], boxIds: ['b1', 'b2'], snapshotSeq: 0, lastSnapshotAt: Date.now() })
+  server.setIndex({
+    revision: 1,
+    sectionOrder: ['sec1'],
+    boxIds: ['b1', 'b2'],
+    snapshotSeq: 0,
+    lastSnapshotAt: Date.now(),
+  })
   server.writes = []
 }
 
@@ -340,7 +346,9 @@ describe('saving', () => {
     await settle(100)
     expect(server.writes).toHaveLength(0)
     await settle()
-    expect(server.writes).toEqual([{ kind: 'box', id: 'b1', data: box('Fear and'), previous: box('Fear'), revision: 2 }])
+    expect(server.writes).toEqual([
+      { kind: 'box', id: 'b1', data: box('Fear and'), previous: box('Fear'), revision: 2 },
+    ])
   })
 
   it('keeps saving during a long stretch of typing', async () => {
@@ -452,7 +460,12 @@ describe('two people editing', () => {
     // A saved first. B's save was refused, and B is asked rather than overwriting A.
     expect(server.get('box', 'b1')).toEqual({ revision: 2, data: box('Fear, by A') })
     const [conflict] = b.engine.state().conflicts
-    expect(conflict).toMatchObject({ key: 'box:b1', fields: ['text'], mine: box('Fear, by B'), theirs: box('Fear, by A') })
+    expect(conflict).toMatchObject({
+      key: 'box:b1',
+      fields: ['text'],
+      mine: box('Fear, by B'),
+      theirs: box('Fear, by A'),
+    })
     expect(b.engine.state().saving).toBe(false)
     return { a, b }
   })
@@ -624,7 +637,11 @@ describe('reordering sections', () => {
     seedThree()
     const { deck, engine } = await device()
     server.put('section', 'secD', section('D'))
-    server.setIndex({ ...server.index!, revision: server.index!.revision + 1, sectionOrder: [...server.index!.sectionOrder, 'secD'] })
+    server.setIndex({
+      ...server.index!,
+      revision: server.index!.revision + 1,
+      sectionOrder: [...server.index!.sectionOrder, 'secD'],
+    })
     engine.sectionsReordered(['secC', 'secB', 'sec1'])
     await settle()
     expect(server.index!.sectionOrder).toEqual(['secC', 'secB', 'sec1', 'secD'])
@@ -661,7 +678,11 @@ describe('history', () => {
 
   it('restores a version as new revisions of each part, removing parts added since', async () => {
     const { deck, engine } = await device()
-    const old: DeckSnapshot = { sectionOrder: ['sec1'], sections: { sec1: section('Intro') }, boxes: { b1: box('Old fear') } }
+    const old: DeckSnapshot = {
+      sectionOrder: ['sec1'],
+      sections: { sec1: section('Intro') },
+      boxes: { b1: box('Old fear') },
+    }
     deck.addBox('b3', box('Added later'))
     await settle()
     await engine.restore(old)

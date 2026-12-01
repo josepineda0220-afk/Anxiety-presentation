@@ -66,10 +66,20 @@ export function ConflictPrompt() {
         </section>
       </div>
       <div className="password-actions">
-        <button type="button" className="password-cancel" onClick={() => choose('theirs')} title="Use their version and drop your change">
+        <button
+          type="button"
+          className="password-cancel"
+          onClick={() => choose('theirs')}
+          title="Use their version and drop your change"
+        >
           Reload theirs
         </button>
-        <button type="button" className="password-cancel" onClick={() => choose('mine')} title="Save your version on top of theirs">
+        <button
+          type="button"
+          className="password-cancel"
+          onClick={() => choose('mine')}
+          title="Save your version on top of theirs"
+        >
           Keep mine
         </button>
         <button
@@ -124,8 +134,8 @@ export function HistoryPanel({ onClose }: { onClose: () => void }) {
       <Dialog title="Restore this version?" onDismiss={() => setConfirming(null)}>
         <p className="password-desc">
           The deck will go back to how it was on {when(confirming.savedAt)}, for everyone. This is saved as a new
-          change, so the history keeps today’s version too. Edits from the last few minutes may not have a saved
-          version yet.
+          change, so the history keeps today’s version too. Edits from the last few minutes may not have a saved version
+          yet.
         </p>
         {error && (
           <p className="password-error" role="alert">
@@ -136,7 +146,12 @@ export function HistoryPanel({ onClose }: { onClose: () => void }) {
           <button type="button" className="password-cancel" disabled={restoring} onClick={() => setConfirming(null)}>
             Back
           </button>
-          <button type="button" className="password-submit" disabled={restoring} onClick={() => void restore(confirming)}>
+          <button
+            type="button"
+            className="password-submit"
+            disabled={restoring}
+            onClick={() => void restore(confirming)}
+          >
             {restoring ? 'Restoring…' : 'Restore'}
           </button>
         </div>
@@ -153,7 +168,9 @@ export function HistoryPanel({ onClose }: { onClose: () => void }) {
         </p>
       )}
       {versions === null && !error && <p className="password-desc">Loading…</p>}
-      {versions?.length === 0 && <p className="password-desc">No versions yet. The first one is saved after 5 minutes of editing.</p>}
+      {versions?.length === 0 && (
+        <p className="password-desc">No versions yet. The first one is saved after 5 minutes of editing.</p>
+      )}
       {versions && versions.length > 0 && (
         <ul className="history-list">
           {versions.map((version) => (
@@ -164,7 +181,12 @@ export function HistoryPanel({ onClose }: { onClose: () => void }) {
                   Version {version.seq} · {version.sectionCount} sections · {version.boxCount} text boxes
                 </span>
               </span>
-              <button type="button" className="password-cancel" disabled={!version.snapshot} onClick={() => setConfirming(version)}>
+              <button
+                type="button"
+                className="password-cancel"
+                disabled={!version.snapshot}
+                onClick={() => setConfirming(version)}
+              >
                 Restore…
               </button>
             </li>

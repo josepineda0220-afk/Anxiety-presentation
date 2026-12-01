@@ -42,7 +42,8 @@ export function getFirebase(): FirebaseHandles | null {
     // Local development: register the token App Check prints (or VITE_APPCHECK_DEBUG_TOKEN) in the
     // Firebase console. Production builds drop this branch entirely.
     if (import.meta.env.DEV) {
-      globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN = (import.meta.env.VITE_APPCHECK_DEBUG_TOKEN as string | undefined)?.trim() || true
+      globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN =
+        (import.meta.env.VITE_APPCHECK_DEBUG_TOKEN as string | undefined)?.trim() || true
     }
     initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true })
   }

@@ -305,7 +305,10 @@ export const MEDICATION_SLIDES: MedicationSlide[] = [
           'Viatris. (2025). Neurontin (gabapentin) [Package insert]. https://www.accessdata.fda.gov/drugsatfda_docs/label/2025/020235s079,020882s060,021129s059lbl.pdf',
         ].join('\n\n'),
       ),
-      source('3D brain derived from Z-Anatomy and BodyParts3D, CC BY-SA 4.0. For education only. Not medical advice.', 0.895),
+      source(
+        '3D brain derived from Z-Anatomy and BodyParts3D, CC BY-SA 4.0. For education only. Not medical advice.',
+        0.895,
+      ),
     ],
   },
 ]

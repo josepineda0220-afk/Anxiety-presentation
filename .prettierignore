@@ -1,0 +1,7 @@
+dist
+node_modules
+backups
+public/models
+.firebase
+package-lock.json
+*.log

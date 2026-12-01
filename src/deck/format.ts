@@ -53,7 +53,7 @@ const BY_SIZE: TextStyle[] = ['small', 'body', 'heading', 'title']
 const SIZE_LETTERS: Record<TextStyle, string> = { title: 't', heading: 'h', body: 'b', small: 's' }
 const COLOR_LETTERS: Record<TextColor, string> = { white: 'w', grey: 'g', black: 'k' }
 
-export const BULLET = /^•\s*/
+const BULLET = /^•\s*/
 
 function decode<T extends string>(length: number, base: T, list: string | undefined, letters: Record<T, string>): T[] {
   const values = new Array<T>(length).fill(base)
@@ -68,7 +68,12 @@ function decode<T extends string>(length: number, base: T, list: string | undefi
 }
 
 /** The base value and list for these characters. One value throughout needs no list. */
-function encode<T extends string>(text: string, base: T, values: T[], letters: Record<T, string>): [T, string | undefined] {
+function encode<T extends string>(
+  text: string,
+  base: T,
+  values: T[],
+  letters: Record<T, string>,
+): [T, string | undefined] {
   if (text.length === 0) return [base, undefined]
   const each = values.slice(0, text.length)
   // The two halves of an emoji are one character on screen, so they match.
@@ -95,8 +100,18 @@ export function charFormats(box: FormattedText): CharFormat[] {
 
 /** The format fields for text whose characters look like this. */
 export function withFormats(text: string, base: CharFormat, chars: CharFormat[]): Formats {
-  const [style, sizes] = encode(text, base.style, chars.map((c) => c.style), SIZE_LETTERS)
-  const [color, colors] = encode(text, base.color, chars.map((c) => c.color), COLOR_LETTERS)
+  const [style, sizes] = encode(
+    text,
+    base.style,
+    chars.map((c) => c.style),
+    SIZE_LETTERS,
+  )
+  const [color, colors] = encode(
+    text,
+    base.color,
+    chars.map((c) => c.color),
+    COLOR_LETTERS,
+  )
   return { style, sizes, color, colors }
 }
 
@@ -133,7 +148,11 @@ function unchangedEnds(before: string, after: string, caret: number | undefined)
  * text typed over a selection looks like what it replaces, and other text like its neighbour (see
  * typingFormat).
  */
-export function editFormats(before: FormattedText, text: string, { caret, cursor }: { caret?: number; cursor?: TextCursor } = {}): Formats {
+export function editFormats(
+  before: FormattedText,
+  text: string,
+  { caret, cursor }: { caret?: number; cursor?: TextCursor } = {},
+): Formats {
   if (!before.sizes && !before.colors && !cursor?.pending) {
     return { style: before.style, color: before.color, sizes: undefined, colors: undefined }
   }
@@ -142,8 +161,7 @@ export function editFormats(before: FormattedText, text: string, { caret, cursor
   const removed = before.text.length - prefix - suffix
 
   const waiting = cursor?.start === prefix ? cursor.pending : undefined
-  const format =
-    !waiting && removed > 0 ? chars[prefix] : { ...typingFormat(before, chars, prefix), ...waiting }
+  const format = !waiting && removed > 0 ? chars[prefix] : { ...typingFormat(before, chars, prefix), ...waiting }
 
   const added = new Array<CharFormat>(text.length - prefix - suffix).fill(format)
   // An emptied box keeps the format of what was just deleted, for whatever is typed next.
@@ -156,7 +174,11 @@ export function editFormats(before: FormattedText, text: string, { caret, cursor
  * box takes it. While typing, the selected text takes it. With nothing selected the text stays as it
  * is, and the pick waits for what is typed next.
  */
-export function pickFormat(box: FormattedText, cursor: TextCursor | null, pick: Partial<CharFormat>): { formats: Formats; cursor: TextCursor | null } {
+export function pickFormat(
+  box: FormattedText,
+  cursor: TextCursor | null,
+  pick: Partial<CharFormat>,
+): { formats: Formats; cursor: TextCursor | null } {
   const current: Formats = { style: box.style, color: box.color, sizes: box.sizes, colors: box.colors }
   if (!cursor || box.text.length === 0) {
     const formats = {

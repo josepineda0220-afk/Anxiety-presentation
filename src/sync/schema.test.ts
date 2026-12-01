@@ -76,7 +76,9 @@ describe('stored documents', () => {
     // As written to Firestore: one list entry per slide, and no list at all when none is on the left.
     const stored = storedContent('section', sectionToData(moved))
     expect(stored.slideSides).toEqual(moved.slides.map((_, i) => (i === 0 ? 'left' : '')))
-    expect(sectionFromDoc(stored)?.slides.map((s) => s.side)).toEqual(moved.slides.map((_, i) => (i === 0 ? 'left' : undefined)))
+    expect(sectionFromDoc(stored)?.slides.map((s) => s.side)).toEqual(
+      moved.slides.map((_, i) => (i === 0 ? 'left' : undefined)),
+    )
     expect(storedContent('section', sectionToData(plain))).not.toHaveProperty('slideSides')
   })
 
@@ -85,7 +87,12 @@ describe('stored documents', () => {
     const own = {
       ...plain,
       slides: [
-        { ...plain.slides[0], backdrop: 'pink' as const, cursorEffect: 'ripple' as const, particles: 'sparkle' as const },
+        {
+          ...plain.slides[0],
+          backdrop: 'pink' as const,
+          cursorEffect: 'ripple' as const,
+          particles: 'sparkle' as const,
+        },
         { id: 'second', title: 'Second', focus: { regions: [], circuits: [] } },
       ],
     }
@@ -152,7 +159,9 @@ describe('snapshots', () => {
   })
 
   it('stays well under the size limit for a version', () => {
-    expect(encodeSnapshot(deckToSnapshot(SEED_SECTIONS, ALL_SEED_BOXES)).length).toBeLessThan(LIMITS.snapshotJsonLength / 10)
+    expect(encodeSnapshot(deckToSnapshot(SEED_SECTIONS, ALL_SEED_BOXES)).length).toBeLessThan(
+      LIMITS.snapshotJsonLength / 10,
+    )
   })
 
   it('rejects something that is not a snapshot', () => {

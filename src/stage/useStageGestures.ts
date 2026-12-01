@@ -4,6 +4,7 @@ import { stepSlide } from '../deck/slides'
 import { useStage } from './focusStore'
 import { createTapDetector, pinchToExplode, pushRipple, wheelToExplode } from './gestures'
 import { interaction, interactionTime } from './interaction'
+import { layoutViewport } from '../viewport'
 
 /** Radians the brain turns for each pixel dragged, and for each pixel of wheel scroll. */
 const DRAG_TURN = 0.0085
@@ -15,7 +16,8 @@ const TAP_MS = 450
 const SWIPE = { travel: 60, ms: 700, ratio: 1.5 }
 
 /** Text boxes, toolbars and dialogs keep their own clicks, drags and double clicks. */
-const UI = '.tb, .toolbar, .toolbar-grip, .toolbar-top, .password-backdrop, button, input, textarea, select, a, [contenteditable="true"]'
+const UI =
+  '.tb, .toolbar, .toolbar-grip, .toolbar-top, .password-backdrop, button, input, textarea, select, a, [contenteditable="true"]'
 const onUi = (target: EventTarget | null) => target instanceof Element && target.closest(UI) !== null
 
 interface Press {
@@ -48,7 +50,7 @@ export function useStageGestures() {
     const exploring = () => useStage.getState().explore
 
     const trackPointer = (event: PointerEvent) => {
-      const { innerWidth: w, innerHeight: h } = window
+      const { width: w, height: h } = layoutViewport()
       const p = interaction.pointer
       p.x = (event.clientX / w) * 2 - 1
       p.y = 1 - (event.clientY / h) * 2
@@ -152,7 +154,7 @@ export function useStageGestures() {
       if (!exploring() || onUi(event.target)) return
       event.preventDefault()
       // Lines or pages, from a classic mouse wheel, count for more than trackpad pixels.
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? layoutViewport().height : 1
       if (event.ctrlKey) {
         // A trackpad pinch arrives as a wheel event with ctrl held.
         interaction.explore.explode = wheelToExplode(interaction.explore.explode, event.deltaY * unit)

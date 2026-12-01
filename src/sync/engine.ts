@@ -270,7 +270,10 @@ export class SyncEngine {
     for (const id of index.sectionOrder) this.watch('section', id)
     for (const id of index.boxIds) this.watch('box', id)
     // Drop what the index no longer lists, unless this device still has something to say about it.
-    const listed = new Set([...index.sectionOrder.map((id) => partKey('section', id)), ...index.boxIds.map((id) => partKey('box', id))])
+    const listed = new Set([
+      ...index.sectionOrder.map((id) => partKey('section', id)),
+      ...index.boxIds.map((id) => partKey('box', id)),
+    ])
     for (const [key, part] of this.parts) {
       if (!listed.has(key) && part.loaded && this.isSettled(part) && part.base.data === null) {
         part.unwatch?.()
@@ -339,7 +342,10 @@ export class SyncEngine {
   private hydrateIfLoaded() {
     const index = this.index
     if (!index || this.ready) return
-    const keys = [...index.sectionOrder.map((id) => partKey('section', id)), ...index.boxIds.map((id) => partKey('box', id))]
+    const keys = [
+      ...index.sectionOrder.map((id) => partKey('section', id)),
+      ...index.boxIds.map((id) => partKey('box', id)),
+    ]
     if (!keys.every((key) => this.parts.get(key)?.loaded)) return
     const snapshot: DeckSnapshot = { sectionOrder: [], sections: {}, boxes: {} }
     for (const id of index.sectionOrder) {
@@ -472,7 +478,13 @@ export class SyncEngine {
     part.problem = problem
     if (problem) return
 
-    const write: PartWrite = { kind: part.kind, id: part.id, data, previous: part.base.data, revision: part.base.revision + 1 }
+    const write: PartWrite = {
+      kind: part.kind,
+      id: part.id,
+      data,
+      previous: part.base.data,
+      revision: part.base.revision + 1,
+    }
     part.inFlight = { revision: write.revision, data }
     this.transport.writePart(write).then(
       () => this.saved(part, write),
@@ -736,7 +748,11 @@ export class SyncEngine {
       for (let attempt = 0; ; attempt++) {
         const writes = await this.restoreWrites(snapshot)
         try {
-          await this.transport.writeDeck(writes, { sectionOrder: snapshot.sectionOrder, boxIds: Object.keys(snapshot.boxes) }, false)
+          await this.transport.writeDeck(
+            writes,
+            { sectionOrder: snapshot.sectionOrder, boxIds: Object.keys(snapshot.boxes) },
+            false,
+          )
         } catch (error) {
           // Someone saved a part in the meantime. Look again and retry with the new revisions.
           if (attempt < 2 && error instanceof SyncError && error.reason === 'refused') {
@@ -815,8 +831,20 @@ export class SyncEngine {
     if (this.index !== null || !this.writable || this.creating) return
     const { sectionOrder, boxIds } = this.deck.ids()
     const writes: PartWrite[] = [
-      ...sectionOrder.map((id) => ({ kind: 'section' as const, id, data: this.deck.read('section', id), previous: null, revision: 1 })),
-      ...boxIds.map((id) => ({ kind: 'box' as const, id, data: this.deck.read('box', id), previous: null, revision: 1 })),
+      ...sectionOrder.map((id) => ({
+        kind: 'section' as const,
+        id,
+        data: this.deck.read('section', id),
+        previous: null,
+        revision: 1,
+      })),
+      ...boxIds.map((id) => ({
+        kind: 'box' as const,
+        id,
+        data: this.deck.read('box', id),
+        previous: null,
+        revision: 1,
+      })),
     ].filter((write) => write.data !== null)
     this.creating = true
     this.emit()
@@ -825,7 +853,9 @@ export class SyncEngine {
       .catch((error: unknown) => {
         // Someone else created it first; the index watcher brings theirs in.
         if (!(error instanceof SyncError && error.reason === 'refused')) {
-          this.setProblem(`Couldn't create the deck in the cloud: ${error instanceof Error ? error.message : String(error)}`)
+          this.setProblem(
+            `Couldn't create the deck in the cloud: ${error instanceof Error ? error.message : String(error)}`,
+          )
         }
       })
       .finally(() => {

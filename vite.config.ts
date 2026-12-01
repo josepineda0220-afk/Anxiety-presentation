@@ -6,6 +6,6 @@ export default defineConfig({
   build: { chunkSizeWarningLimit: 1800 },
   test: {
     // Unit tests only. The rules tests in tests/rules need the emulator: npm run test:rules
-    include: ['src/**/*.test.ts', 'tools/**/*.test.ts'],
+    include: ['src/**/*.test.ts'],
   },
 })

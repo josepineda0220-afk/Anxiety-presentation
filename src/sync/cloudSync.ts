@@ -56,7 +56,10 @@ const storeDeck: LocalDeck = {
 }
 
 /** The parts that differ between two versions of the store, by identity: the store never mutates. */
-function changedParts(before: { sections: Section[]; boxes: TextBox[] }, after: { sections: Section[]; boxes: TextBox[] }) {
+function changedParts(
+  before: { sections: Section[]; boxes: TextBox[] },
+  after: { sections: Section[]; boxes: TextBox[] },
+) {
   const keys: string[] = []
   const diff = <T extends { id: string }>(kind: 'section' | 'box', a: T[], b: T[]) => {
     if (a === b) return
@@ -90,7 +93,9 @@ export function startCloudSync(): () => void {
   status.setConfigured(true)
 
   transport = createFirestoreTransport(firebase.db, PRESENTATION_ID, currentUid)
-  const syncEngine = new SyncEngine(transport, storeDeck, { onState: (state) => useSyncStatus.getState().setEngine(state) })
+  const syncEngine = new SyncEngine(transport, storeDeck, {
+    onState: (state) => useSyncStatus.getState().setEngine(state),
+  })
   engine = syncEngine
   syncEngine.start()
 
@@ -107,7 +112,8 @@ export function startCloudSync(): () => void {
     const keys = changedParts(before, state)
     if (keys.length > 0) syncEngine.localChanged(keys)
     if (reordered(before.sections, state.sections)) syncEngine.sectionsReordered(state.sections.map((s) => s.id))
-    if (before.editingId && before.editingId !== state.editingId) syncEngine.editingStopped(partKey('box', before.editingId))
+    if (before.editingId && before.editingId !== state.editingId)
+      syncEngine.editingStopped(partKey('box', before.editingId))
   })
 
   const onOnline = () => useSyncStatus.getState().setOnline(navigator.onLine)

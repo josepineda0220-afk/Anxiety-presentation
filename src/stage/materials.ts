@@ -1,4 +1,12 @@
-import { Color, DoubleSide, FrontSide, LessEqualDepth, MeshBasicMaterial, MeshPhysicalMaterial, type IUniform } from 'three'
+import {
+  Color,
+  DoubleSide,
+  FrontSide,
+  LessEqualDepth,
+  MeshBasicMaterial,
+  MeshPhysicalMaterial,
+  type IUniform,
+} from 'three'
 
 /**
  * Draw order for clean glass. Translucent folded meshes normally show a mess of overlapping

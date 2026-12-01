@@ -14,7 +14,7 @@ export interface FocusPlan {
 }
 
 /** Every mesh node a focus lights up, with the colour it should glow. */
-export function targetNodes(focus: Focus): Map<string, string> {
+function targetNodes(focus: Focus): Map<string, string> {
   const out = new Map<string, string>()
   for (const circuitId of focus.circuits) {
     const circuit = CIRCUITS[circuitId]
@@ -36,12 +36,7 @@ function firstView(focus: Focus): CameraPose {
  * Works out where the brain should sit for a focus. Framing comes from the bounding sphere of
  * the selected structures, so any combination works without hand-tuned camera positions.
  */
-export function planFocus(
-  focus: Focus,
-  bounds: Map<string, Box3>,
-  fovDegrees: number,
-  wholeBrain: Box3,
-): FocusPlan {
+export function planFocus(focus: Focus, bounds: Map<string, Box3>, fovDegrees: number, wholeBrain: Box3): FocusPlan {
   const halfFov = (fovDegrees * Math.PI) / 360
   const fit = (radius: number) => radius / Math.sin(halfFov)
 

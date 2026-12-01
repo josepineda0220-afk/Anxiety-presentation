@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { rulesWithEditor } from './rules-source.mjs'
 
 export const PROJECT_ID = 'demo-anxiety-deck'
-export const LOCAL_EDITOR = {
+const LOCAL_EDITOR = {
   uid: 'local-editor',
   email: 'editors@anxiety-presentation.invalid',
   password: 'local-password',
@@ -40,10 +40,14 @@ writeFileSync(
   ),
 )
 
-const firebase = spawn('npx', ['firebase', 'emulators:start', '--config', join(workDir, 'firebase.json'), '--project', PROJECT_ID], {
-  cwd: workDir,
-  stdio: 'inherit',
-})
+const firebase = spawn(
+  'npx',
+  ['firebase', 'emulators:start', '--config', join(workDir, 'firebase.json'), '--project', PROJECT_ID],
+  {
+    cwd: workDir,
+    stdio: 'inherit',
+  },
+)
 firebase.on('exit', (code) => process.exit(code ?? 0))
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => firebase.kill(signal))
 

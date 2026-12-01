@@ -116,7 +116,8 @@ function pointAt(element: HTMLElement, offset: number): [Node, number] {
 export function readSelection(element: HTMLElement): DomSelection | null {
   const selection = window.getSelection()
   const { anchorNode, focusNode } = selection ?? {}
-  if (!selection || !anchorNode || !focusNode || !element.contains(anchorNode) || !element.contains(focusNode)) return null
+  if (!selection || !anchorNode || !focusNode || !element.contains(anchorNode) || !element.contains(focusNode))
+    return null
   return {
     anchor: offsetOf(element, anchorNode, selection.anchorOffset),
     focus: offsetOf(element, focusNode, selection.focusOffset),

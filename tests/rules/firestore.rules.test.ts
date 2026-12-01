@@ -59,8 +59,10 @@ beforeEach(async () => {
   await env.clearFirestore()
 })
 
-const editor = (): Firestore => env.authenticatedContext(EDITOR_UID, { email: EDITOR_EMAIL }).firestore() as unknown as Firestore
-const stranger = (): Firestore => env.authenticatedContext('someone-else', { email: EDITOR_EMAIL }).firestore() as unknown as Firestore
+const editor = (): Firestore =>
+  env.authenticatedContext(EDITOR_UID, { email: EDITOR_EMAIL }).firestore() as unknown as Firestore
+const stranger = (): Firestore =>
+  env.authenticatedContext('someone-else', { email: EDITOR_EMAIL }).firestore() as unknown as Firestore
 const anonymous = (): Firestore => env.unauthenticatedContext().firestore() as unknown as Firestore
 
 const sampleBox = boxToData(ALL_SEED_BOXES[0])
@@ -137,7 +139,12 @@ const versionDoc = (seq: number, overrides: Record<string, unknown> = {}) => ({
 })
 
 /** The batch the app writes for a snapshot: the version, plus the index bump that names it. */
-function snapshotBatch(db: Firestore, seq: number, version = versionDoc(seq), indexPatch: Record<string, unknown> = {}) {
+function snapshotBatch(
+  db: Firestore,
+  seq: number,
+  version = versionDoc(seq),
+  indexPatch: Record<string, unknown> = {},
+) {
   const batch = writeBatch(db)
   batch.set(doc(db, `${DECK}/versions/${seq}`), version)
   batch.update(doc(db, DECK), {
@@ -280,7 +287,10 @@ describe('document shape', () => {
 
   it('accepts lists of mixed sizes and colours', async () => {
     await assertSucceeds(
-      setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { sizes: 't0-5,h6-15,s4999-5000', colors: 'g0-4,k9-12,w13-14' })),
+      setDoc(
+        doc(editor(), `${DECK}/boxes/box-1`),
+        boxDoc(1, { sizes: 't0-5,h6-15,s4999-5000', colors: 'g0-4,k9-12,w13-14' }),
+      ),
     )
   })
 
@@ -309,7 +319,10 @@ describe('document shape', () => {
 
   it('accepts a section exactly as the app saves it', async () => {
     for (const section of SEED_SECTIONS) {
-      const data = { ...partDocument('section', sectionToData(section), null, 1, EDITOR_UID), updatedAt: serverTimestamp() }
+      const data = {
+        ...partDocument('section', sectionToData(section), null, 1, EDITOR_UID),
+        updatedAt: serverTimestamp(),
+      }
       await assertSucceeds(setDoc(doc(editor(), `${DECK}/sections/${section.id}`), data))
     }
   })
@@ -328,9 +341,15 @@ describe('document shape', () => {
 
   it('refuses a slide with an unknown brain region, a stray circuit, or lists that do not line up', async () => {
     const one = slidesOf(1)
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideRegions: ['spleen'] })))
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideCircuits: ['loop'] })))
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideTitles: ['a', 'b'] })))
+    await assertFails(
+      setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideRegions: ['spleen'] })),
+    )
+    await assertFails(
+      setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideCircuits: ['loop'] })),
+    )
+    await assertFails(
+      setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideTitles: ['a', 'b'] })),
+    )
     await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideRegions: [7] })))
   })
 
@@ -338,9 +357,15 @@ describe('document shape', () => {
     const two = slidesOf(2)
     const own = { ...two, slideBackdrops: ['pink', ''], slideCursors: ['', 'ripple'], slideParticles: ['sparkle', ''] }
     await assertSucceeds(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, own)))
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-2`), sectionDoc(1, { ...two, slideBackdrops: ['green', ''] })))
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-3`), sectionDoc(1, { ...two, slideCursors: ['ripple'] })))
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-4`), sectionDoc(1, { ...two, slideParticles: ['glitter', ''] })))
+    await assertFails(
+      setDoc(doc(editor(), `${DECK}/sections/sec-2`), sectionDoc(1, { ...two, slideBackdrops: ['green', ''] })),
+    )
+    await assertFails(
+      setDoc(doc(editor(), `${DECK}/sections/sec-3`), sectionDoc(1, { ...two, slideCursors: ['ripple'] })),
+    )
+    await assertFails(
+      setDoc(doc(editor(), `${DECK}/sections/sec-4`), sectionDoc(1, { ...two, slideParticles: ['glitter', ''] })),
+    )
   })
 
   it('refuses a section with the old nested slides field', async () => {
@@ -429,7 +454,12 @@ describe('the index', () => {
   it('refuses an index write with a stale revision', async () => {
     await seedIndex()
     await assertFails(
-      updateDoc(doc(editor(), DECK), { boxIds: ['box-2'], revision: 3, updatedAt: serverTimestamp(), updatedBy: EDITOR_UID }),
+      updateDoc(doc(editor(), DECK), {
+        boxIds: ['box-2'],
+        revision: 3,
+        updatedAt: serverTimestamp(),
+        updatedBy: EDITOR_UID,
+      }),
     )
   })
 
@@ -477,7 +507,9 @@ describe('snapshot timing', () => {
 
   it('refuses a version from the wrong account', async () => {
     await seedIndex()
-    await assertFails(snapshotBatch(stranger(), 3, versionDoc(3, { updatedBy: 'someone-else' }), { updatedBy: 'someone-else' }))
+    await assertFails(
+      snapshotBatch(stranger(), 3, versionDoc(3, { updatedBy: 'someone-else' }), { updatedBy: 'someone-else' }),
+    )
   })
 })
 

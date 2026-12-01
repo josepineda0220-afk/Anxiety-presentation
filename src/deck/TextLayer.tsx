@@ -6,6 +6,7 @@ import { useDeck } from './deckStore'
 import { finishEditing, TextBoxView } from './TextBox'
 import { DEFAULT_BRAIN_SIDE } from '../data/sections'
 import { BrainSideContext } from './textSide'
+import { layoutViewport } from '../viewport'
 import './deck.css'
 
 /**
@@ -71,9 +72,7 @@ function SlideText({ slide }: { slide: string }) {
   // brain's new side, then follows it in. Leaving, it moves off the same way, ahead of the brain.
   // Text never crosses the brain. A slide that is already showing just stays put.
   const [arrived, setArrived] = useState(side === shownSide)
-  useEffect(() => {
-    if (side === shownSide) setArrived(true)
-  }, [side, shownSide])
+  if (side === shownSide && !arrived) setArrived(true)
   const travelling = (!present || !arrived) && side !== shownSide
   const offset = travelling ? (shownSide === 'left' ? -GLIDE : GLIDE) : 0
 
@@ -97,8 +96,13 @@ function SlideText({ slide }: { slide: string }) {
  * layout and reading order stay as they are.
  */
 export function mirrorShift(slideId: string): number {
-  const ids = new Set(useDeck.getState().boxes.filter((box) => box.slide === slideId).map((box) => box.id))
-  const width = window.innerWidth
+  const ids = new Set(
+    useDeck
+      .getState()
+      .boxes.filter((box) => box.slide === slideId)
+      .map((box) => box.id),
+  )
+  const { width } = layoutViewport()
   let left = Infinity
   let right = -Infinity
   for (const element of document.querySelectorAll<HTMLElement>('.tb[data-box-id]')) {

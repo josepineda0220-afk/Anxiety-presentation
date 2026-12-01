@@ -1,4 +1,3 @@
-import { MEDICATION_SLIDES } from '../data/medications'
 import {
   DEFAULT_BRAIN_SIDE,
   slideLook,
@@ -10,8 +9,6 @@ import {
 } from '../data/sections'
 import { useStage } from '../stage/focusStore'
 import { useDeck } from './deckStore'
-
-export const SLIDES = MEDICATION_SLIDES
 
 export interface DeckSlide extends SlideSpec {
   sectionId: string
@@ -52,7 +49,7 @@ export function goToSection(target: string | number) {
   const section =
     typeof target === 'number'
       ? sections[target - 1]
-      : sections.find((s) => s.id === target) ?? sections[Number(target) - 1]
+      : (sections.find((s) => s.id === target) ?? sections[Number(target) - 1])
   const firstSlide = section?.slides[0]
   if (firstSlide) goToSlide(firstSlide.id)
 }

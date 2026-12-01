@@ -71,7 +71,10 @@ export function sectionLook(section: Pick<Section, 'backdrop' | 'cursorEffect' |
 }
 
 /** What a slide shows: its own choices, and the section's for the rest. */
-export function slideLook(section: Pick<Section, 'backdrop' | 'cursorEffect' | 'particles'>, slide?: SlideSpec): SlideLook {
+export function slideLook(
+  section: Pick<Section, 'backdrop' | 'cursorEffect' | 'particles'>,
+  slide?: SlideSpec,
+): SlideLook {
   const base = sectionLook(section)
   return {
     backdrop: slide?.backdrop ?? base.backdrop,
@@ -185,17 +188,13 @@ const TEMPLATE_SECTIONS: SeedSection[] = [
             HALF_COL,
           ),
           card(
-            '6. Predisposing factors\n' +
-              '7. Comorbidity\n' +
-              '8. Medications\n' +
-              '9. Milieu Management',
+            '6. Predisposing factors\n' + '7. Comorbidity\n' + '8. Medications\n' + '9. Milieu Management',
             0.275,
             RIGHT_COL_X,
             HALF_COL,
           ),
           card(
-            'Team Members & Course Details\n' +
-              '• Double-click to add presenter names and section assignments',
+            'Team Members & Course Details\n' + '• Double-click to add presenter names and section assignments',
             0.61,
           ),
           source('Mental Health Nursing Presentation'),
@@ -352,20 +351,11 @@ const TEMPLATE_SECTIONS: SeedSection[] = [
           title('Signs & Symptoms'),
           heading('Cognitive, emotional & behavioral signs', 0.18),
           card(
-            'COGNITIVE\n' +
-              '• Narrowed perceptual field, difficulty concentrating, worry, fear of losing control',
+            'COGNITIVE\n' + '• Narrowed perceptual field, difficulty concentrating, worry, fear of losing control',
             0.265,
           ),
-          card(
-            'AFFECTIVE\n' +
-              '• Apprehension, dread, irritability, helplessness, feeling overwhelmed',
-            0.465,
-          ),
-          card(
-            'BEHAVIORAL\n' +
-              '• Avoidance, pacing, hypervigilance, restlessness, sleep disturbance',
-            0.665,
-          ),
+          card('AFFECTIVE\n' + '• Apprehension, dread, irritability, helplessness, feeling overwhelmed', 0.465),
+          card('BEHAVIORAL\n' + '• Avoidance, pacing, hypervigilance, restlessness, sleep disturbance', 0.665),
           source('Source: Add APA citation(s) here'),
         ],
       },
@@ -601,15 +591,14 @@ export const SEED_SECTIONS: Section[] = TEMPLATE_SECTIONS.map(({ slides, ...sect
   slides: slides.map(({ id, title: slideTitle, focus }) => ({ id, title: slideTitle, focus })),
 }))
 
-export const NON_MEDICATION_SEED_BOXES: TextBox[] = TEMPLATE_SECTIONS.filter((s) => s.id !== 'sec-8').flatMap(
-  (section) =>
-    section.slides.flatMap((slide) =>
-      slide.boxes.map((box, index) => ({
-        ...box,
-        id: `seed-${slide.id}-${index}`,
-        slide: slide.id,
-      })),
-    ),
+const NON_MEDICATION_SEED_BOXES: TextBox[] = TEMPLATE_SECTIONS.filter((s) => s.id !== 'sec-8').flatMap((section) =>
+  section.slides.flatMap((slide) =>
+    slide.boxes.map((box, index) => ({
+      ...box,
+      id: `seed-${slide.id}-${index}`,
+      slide: slide.id,
+    })),
+  ),
 )
 
 export const ALL_SEED_BOXES: TextBox[] = [...NON_MEDICATION_SEED_BOXES, ...MEDICATION_SEED_BOXES]

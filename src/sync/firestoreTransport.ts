@@ -41,7 +41,13 @@ const BATCH_LIMIT = 450
 const collectionFor = (kind: PartKind) => (kind === 'section' ? 'sections' : 'boxes')
 
 /** Firestore error codes that mean the rules said no. Anything else is worth trying again. */
-const REFUSED = new Set(['permission-denied', 'failed-precondition', 'unauthenticated', 'invalid-argument', 'already-exists'])
+const REFUSED = new Set([
+  'permission-denied',
+  'failed-precondition',
+  'unauthenticated',
+  'invalid-argument',
+  'already-exists',
+])
 
 function toSyncError(error: unknown): SyncError {
   if (error instanceof SyncError) return error
@@ -58,7 +64,7 @@ async function guarded<T>(work: Promise<T>): Promise<T> {
   }
 }
 
-const millis = (value: unknown) => ((value as Timestamp | null)?.toMillis?.() ?? 0)
+const millis = (value: unknown) => (value as Timestamp | null)?.toMillis?.() ?? 0
 
 function readIndex(data: DocumentData): DeckIndex {
   return {
@@ -91,7 +97,11 @@ export interface SavedVersion {
   snapshot: DeckSnapshot | null
 }
 
-export function createFirestoreTransport(db: Firestore, deckId: string, uid: () => string | null): SyncTransport & {
+export function createFirestoreTransport(
+  db: Firestore,
+  deckId: string,
+  uid: () => string | null,
+): SyncTransport & {
   listVersions(count?: number): Promise<SavedVersion[]>
 } {
   const indexRef = doc(db, 'presentations', deckId)
@@ -118,10 +128,14 @@ export function createFirestoreTransport(db: Firestore, deckId: string, uid: () 
           if (!isServerTruth(snapshot)) return
           if (!snapshot.exists()) return onIndex(null)
           const data = snapshot.data()
-          // The old encrypted document, before tools/migrate-plaintext.mjs has run: show the deck
-          // built into the app, and save nothing until the migration is done.
+          // A deck stored in a format this build does not understand: show the deck built into the
+          // app, and save nothing, rather than overwrite data it cannot read.
           if (data.schemaVersion !== SCHEMA_VERSION) {
-            return onError(new Error('The cloud deck is in the old format. It needs tools/migrate-plaintext.mjs before anyone can edit.'))
+            return onError(
+              new Error(
+                `The cloud deck uses storage format ${String(data.schemaVersion)}, but this app reads format ${SCHEMA_VERSION}.`,
+              ),
+            )
           }
           onIndex(readIndex(data))
         },
@@ -228,7 +242,9 @@ export function createFirestoreTransport(db: Firestore, deckId: string, uid: () 
     },
 
     async listVersions(count = 20) {
-      const snapshots = await guarded(getDocs(query(collection(db, 'presentations', deckId, 'versions'), orderBy('seq', 'desc'), limit(count))))
+      const snapshots = await guarded(
+        getDocs(query(collection(db, 'presentations', deckId, 'versions'), orderBy('seq', 'desc'), limit(count))),
+      )
       return snapshots.docs.map((snapshot) => {
         const data = snapshot.data()
         return {

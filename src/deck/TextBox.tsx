@@ -6,11 +6,7 @@ import { useDeck, type TextBox, type TextStyle } from './deckStore'
 import { drawBox, readSelection, readText, showsBox, writeSelection } from './editable'
 import { charFormats, formattedLines } from './format'
 import { dragSize, fitSize, type ResizeHandle } from './resize'
-
-/** Pixels in one stage unit: 1% of the width of a 16:9 frame fitted in the window. Matches --u. */
-export function unitPx() {
-  return Math.min(window.innerWidth, (window.innerHeight * 16) / 9) / 100
-}
+import { layoutViewport, unitPx } from '../viewport'
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max))
 
@@ -203,7 +199,7 @@ export function TextBoxView({ box }: { box: TextBox }) {
     const dy = event.clientY - g.pointerY
     if (!g.moved && Math.hypot(dx, dy) < (event.pointerType === 'mouse' ? TAP_SLOP.mouse : TAP_SLOP.touch)) return
     g.moved = true
-    const { innerWidth: width, innerHeight: height } = window
+    const { width, height } = layoutViewport()
     if (g.handle) {
       setLive(dragSize({ handle: g.handle, rect: g.rect, dx, dy, unit: unitPx(), screen: { width, height } }))
     } else {
@@ -327,9 +323,21 @@ export function TextBoxView({ box }: { box: TextBox }) {
       {!editing && <ShownText box={box} />}
       {inputMode && selected && (
         <>
-          <div className="tb-handle" data-handle="width" title="Drag to set the width. Double-click or double-tap to fit the text." />
-          <div className="tb-handle" data-handle="height" title="Drag to set the length. Double-click or double-tap to fit the text." />
-          <div className="tb-handle" data-handle="both" title="Drag to set the length and width. Double-click or double-tap to fit the text." />
+          <div
+            className="tb-handle"
+            data-handle="width"
+            title="Drag to set the width. Double-click or double-tap to fit the text."
+          />
+          <div
+            className="tb-handle"
+            data-handle="height"
+            title="Drag to set the length. Double-click or double-tap to fit the text."
+          />
+          <div
+            className="tb-handle"
+            data-handle="both"
+            title="Drag to set the length and width. Double-click or double-tap to fit the text."
+          />
         </>
       )}
     </motion.div>

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useStage } from '../stage/focusStore'
+import { unitPx } from '../viewport'
 
 /**
  * On the Red & Green backdrop, snow settles on what sits in front of the stage. A frosted text box
@@ -9,6 +10,11 @@ import { useStage } from '../stage/focusStore'
  * It is drawn on a 2D canvas over the text and tools, which lets every press through. A light
  * sprinkle of flakes falls in front, and each one that lands adds a little; a slow steady fall
  * fills in the rest, so given a few minutes everything wears a soft white cap.
+ *
+ * Everything is drawn in the canvas's own frame, measured from the canvas itself. On a phone or
+ * tablet the window's inner size follows the pinch zoom and the on-screen keyboard, while the
+ * canvas, the text and the tools stay put, so sizing from the window would stretch the snow away
+ * from what it sits on.
  */
 
 /** Width of one column of settled snow, in CSS pixels. */
@@ -48,6 +54,13 @@ interface Flake {
   spin: number
 }
 
+interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
 interface Placed {
   left: number
   top: number
@@ -80,12 +93,15 @@ function fontOf(style: CSSStyleDeclaration) {
   return `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
 }
 
-/** One stage unit in pixels, matching --u in deck.css. */
-function unitPx() {
-  return Math.min(innerWidth / 100, (innerHeight * 1.7778) / 100)
-}
-
-function makeSurface(key: string, owner: Element, box: HTMLElement | null, x: number, y: number, w: number, cap: number): Surface {
+function makeSurface(
+  key: string,
+  owner: Element,
+  box: HTMLElement | null,
+  x: number,
+  y: number,
+  w: number,
+  cap: number,
+): Surface {
   const count = Math.max(2, Math.round(w / BIN))
   const grain = new Float32Array(count)
   for (let i = 0; i < count; i++) grain[i] = 0.55 + 0.9 * Math.random()
@@ -125,7 +141,15 @@ function measure(previous: Map<string, Surface>, texts: Map<string, string>): Su
       const radius = parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0
       const inset = radius * 0.45
       const key = `${id}:panel`
-      const surface = makeSurface(key, box, box, inset, 0, boxRect.width - inset * 2, Math.min(14, Math.max(6, u * 1.1)))
+      const surface = makeSurface(
+        key,
+        box,
+        box,
+        inset,
+        0,
+        boxRect.width - inset * 2,
+        Math.min(14, Math.max(6, u * 1.1)),
+      )
       carryOver(surface, previous.get(key))
       surfaces.push(surface)
       continue
@@ -177,7 +201,8 @@ function measure(previous: Map<string, Surface>, texts: Map<string, string>): Su
     if (rect.width === 0) return
     const radius = parseFloat(getComputedStyle(bar).borderTopLeftRadius) || 0
     const inset = radius * 0.45
-    const key = `toolbar:${i}`
+    // Keyed by which row it is, so folding the tools never hands one row's snow to another.
+    const key = `toolbar:${bar.getAttribute('aria-label') ?? i}`
     // Rows sit 8 px apart, so snow on a lower row stops short of the one above.
     const surface = makeSurface(key, bar, null, inset, 0, rect.width - inset * 2, 7)
     carryOver(surface, previous.get(key))
@@ -241,6 +266,7 @@ function newFlake(width: number, height: number, anywhere: boolean): Flake {
 
 /** Opacity of an element, including the fades of the boxes and slides around it. */
 function shownOpacity(element: Element) {
+  if (element.checkVisibility && !element.checkVisibility({ visibilityProperty: true })) return 0
   let opacity = 1
   for (let at: Element | null = element; at && at !== document.body; at = at.parentElement) {
     opacity *= parseFloat(getComputedStyle(at).opacity) || 0
@@ -297,7 +323,10 @@ export function SnowCover() {
     const sprite = makeFlakeSprite()
     let surfaces: Surface[] = []
     const texts = new Map<string, string>()
-    let flakes: Flake[] = []
+    const flakes: Flake[] = []
+    // The canvas's own box, in the same client coordinates as everything snow sits on.
+    let originX = 0
+    let originY = 0
     let width = 0
     let height = 0
     let presence = 0
@@ -308,20 +337,38 @@ export function SnowCover() {
 
     const fit = () => {
       const ratio = Math.min(devicePixelRatio || 1, 2)
-      width = innerWidth
-      height = innerHeight
-      canvas.width = Math.round(width * ratio)
-      canvas.height = Math.round(height * ratio)
+      const box = canvas.getBoundingClientRect()
+      originX = box.left
+      originY = box.top
+      width = box.width
+      height = box.height
+      canvas.width = Math.max(1, Math.round(width * ratio))
+      canvas.height = Math.max(1, Math.round(height * ratio))
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
       const want = Math.round(Math.min(70, Math.max(18, (FLAKES_PER_HD * width * height) / (1920 * 1080))))
       while (flakes.length < want) flakes.push(newFlake(width, height, true))
       flakes.length = want
     }
 
+    // A box or a toolbar can change size with nothing else in the page changing.
+    const watched = new Set<Element>()
+    const sizes = new ResizeObserver(() => soon())
+
     const remeasure = () => {
       if (!running) return
       const byKey = new Map(surfaces.map((s) => [s.key, s]))
       surfaces = measure(byKey, texts)
+      const owners = new Set(surfaces.map((s) => s.box ?? s.owner))
+      for (const element of watched) {
+        if (owners.has(element)) continue
+        sizes.unobserve(element)
+        watched.delete(element)
+      }
+      for (const element of owners) {
+        if (watched.has(element)) continue
+        sizes.observe(element)
+        watched.add(element)
+      }
     }
     const soon = () => {
       clearTimeout(measureTimer)
@@ -342,6 +389,14 @@ export function SnowCover() {
       soon()
     }
     addEventListener('resize', onResize)
+    visualViewport?.addEventListener('resize', onResize)
+    visualViewport?.addEventListener('scroll', onResize)
+    const canvasSize = new ResizeObserver(onResize)
+    canvasSize.observe(canvas)
+    // A finger lifting ends a drag, and a fold or a slide change ends in a transition: look again
+    // right away rather than waiting for the next sweep.
+    const settled = ['pointerup', 'pointercancel', 'transitionend', 'animationend'] as const
+    for (const type of settled) document.addEventListener(type, soon, { capture: true, passive: true })
     document.fonts?.ready.then(soon).catch(() => {})
     // Box widths and the tools can change without any of the above, so look again now and then.
     const sweep = window.setInterval(remeasure, 1500)
@@ -362,16 +417,28 @@ export function SnowCover() {
       frame = requestAnimationFrame(tick)
       if (document.hidden) return
 
+      // Some phones move or resize the canvas without an event, as their browser bars slide away.
+      const box = canvas.getBoundingClientRect()
+      if (Math.abs(box.width - width) > 0.5 || Math.abs(box.height - height) > 0.5) fit()
+      originX = box.left
+      originY = box.top
+
       // Where each owner is this frame, so snow rides along with a dragged box or toolbar.
       const placed = new Map<Element, Placed>()
       const place = (s: Surface) => {
         let at = placed.get(s.owner)
         if (!at) {
           const rect = s.owner.getBoundingClientRect()
+          const onCanvas =
+            rect.width > 0 &&
+            rect.right > originX &&
+            rect.left < originX + width &&
+            rect.bottom > originY &&
+            rect.top < originY + height
           at = {
-            left: rect.left,
-            top: rect.top,
-            opacity: s.owner.isConnected && rect.width > 0 ? shownOpacity(s.owner) : 0,
+            left: rect.left - originX,
+            top: rect.top - originY,
+            opacity: s.owner.isConnected && onCanvas ? shownOpacity(s.owner) : 0,
             melting: s.box?.hasAttribute('data-editing') ?? false,
           }
           placed.set(s.owner, at)
@@ -397,6 +464,22 @@ export function SnowCover() {
 
       ctx.clearRect(0, 0, width, height)
 
+      // The tools sit in front of the text. Text they cover catches no snow and shows none, or the
+      // snow would seem to rest on the tools where there are no letters.
+      const covers: Box[] = []
+      for (const bar of document.querySelectorAll('.toolbar-dock .toolbar')) {
+        const rect = bar.getBoundingClientRect()
+        if (rect.width === 0) continue
+        covers.push({
+          left: rect.left - originX,
+          top: rect.top - originY,
+          right: rect.right - originX,
+          bottom: rect.bottom - originY,
+        })
+      }
+      const covered = (x: number, y: number) =>
+        covers.some((c) => x >= c.left && x <= c.right && y >= c.top && y <= c.bottom)
+
       // Foreground flakes: each that lands on a surface adds a little mound there.
       if (!calm.matches) {
         const time = now / 1000
@@ -414,6 +497,7 @@ export function SnowCover() {
               const i = Math.min(s.bins.length - 1, Math.floor(((x - left) / s.w) * s.bins.length))
               const top = at.top + s.y - s.bins[i]
               if (before < top && f.y >= top) {
+                if (s.box && covered(x, top)) continue
                 const bins = s.bins
                 for (let k = -3; k <= 3; k++) {
                   const j = i + k
@@ -440,15 +524,28 @@ export function SnowCover() {
 
       // Settled snow: a faint cool shadow under a white cap, faded with whatever it sits on.
       const groups = new Map<Element, Path2D>()
+      const onText = new Set<Element>()
       for (const s of surfaces) {
         const at = place(s)
         if (at.opacity < 0.02) continue
         let path = groups.get(s.owner)
         if (!path) groups.set(s.owner, (path = new Path2D()))
+        if (s.box) onText.add(s.owner)
         traceCap(path, s, at, presence)
+      }
+      let outsideTools: Path2D | null = null
+      if (covers.length > 0) {
+        outsideTools = new Path2D()
+        outsideTools.rect(0, 0, width, height)
+        for (const c of covers) outsideTools.rect(c.left, c.top, c.right - c.left, c.bottom - c.top)
       }
       for (const [owner, path] of groups) {
         const opacity = placed.get(owner)!.opacity
+        const clipped = outsideTools !== null && onText.has(owner)
+        if (clipped) {
+          ctx.save()
+          ctx.clip(outsideTools!, 'evenodd')
+        }
         ctx.save()
         // Pale, so it reads as shading in the snow rather than a dark seam under it.
         ctx.globalAlpha = opacity * 0.5
@@ -459,6 +556,7 @@ export function SnowCover() {
         ctx.globalAlpha = opacity * 0.96
         ctx.fillStyle = 'rgb(250 252 255)'
         ctx.fill(path)
+        if (clipped) ctx.restore()
       }
       ctx.globalAlpha = 1
     }
@@ -477,7 +575,12 @@ export function SnowCover() {
     return () => {
       unsubscribe()
       observer.disconnect()
+      sizes.disconnect()
+      canvasSize.disconnect()
       removeEventListener('resize', onResize)
+      visualViewport?.removeEventListener('resize', onResize)
+      visualViewport?.removeEventListener('scroll', onResize)
+      for (const type of settled) document.removeEventListener(type, soon, { capture: true })
       clearInterval(sweep)
       clearTimeout(measureTimer)
       cancelAnimationFrame(frame)

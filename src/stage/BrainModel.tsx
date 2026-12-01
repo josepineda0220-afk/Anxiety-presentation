@@ -119,16 +119,10 @@ export function BrainModel() {
     return { shell, structures, bounds, whole, root, parts }
   }, [scene])
 
-  const plan = useMemo(
-    () => planFocus(focus, stage.bounds, camera.fov, stage.whole),
-    [focus, stage, camera.fov],
-  )
+  const plan = useMemo(() => planFocus(focus, stage.bounds, camera.fov, stage.whole), [focus, stage, camera.fov])
 
   /** How the whole brain is framed, for when the viewer takes hold of it on a close-up slide. */
-  const wholeView = useMemo(
-    () => planFocus(IDLE_FOCUS, stage.bounds, camera.fov, stage.whole),
-    [stage, camera.fov],
-  )
+  const wholeView = useMemo(() => planFocus(IDLE_FOCUS, stage.bounds, camera.fov, stage.whole), [stage, camera.fov])
   const wholeRadius = useMemo(() => stage.whole.getBoundingSphere(new Sphere()).radius, [stage])
 
   // Targets draw first so the glass can blend over them.

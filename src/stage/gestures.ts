@@ -1,6 +1,6 @@
 /** Pure gesture maths for the stage: double taps, pinch-to-separate, and cursor ripples. */
 
-export const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value))
 
 export interface Tap {
   x: number

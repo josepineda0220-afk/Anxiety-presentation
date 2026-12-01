@@ -23,7 +23,7 @@ export const useSyncStatus = create<SyncState>((set) => ({
   setEngine: (engine) => set({ engine }),
 }))
 
-export function syncStatusOf(state: Pick<SyncState, 'configured' | 'online' | 'engine'>): SyncStatus {
+function syncStatusOf(state: Pick<SyncState, 'configured' | 'online' | 'engine'>): SyncStatus {
   const { configured, online, engine } = state
   if (!configured) return 'local'
   if (engine && engine.conflicts.length > 0) return 'conflict'

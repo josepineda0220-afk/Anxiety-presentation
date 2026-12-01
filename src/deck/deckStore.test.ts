@@ -222,7 +222,16 @@ describe('what the browser keeps', () => {
   })
 
   it('drops sections and boxes saved by earlier versions, keeping the format', () => {
-    const mine = { id: 'mine', slide: '2', text: 'My notes', x: 0.1, y: 0.1, style: 'body', color: 'white', look: 'clear' }
+    const mine = {
+      id: 'mine',
+      slide: '2',
+      text: 'My notes',
+      x: 0.1,
+      y: 0.1,
+      style: 'body',
+      color: 'white',
+      look: 'clear',
+    }
     const format = { style: 'heading', color: 'grey', look: 'clear' }
     const migrated = useDeck.persist.getOptions().migrate!({ boxes: [mine], sections: [], format }, 3)
     expect(migrated).toEqual({ format })
@@ -451,7 +460,15 @@ describe('presentation sections and backdrop themes', () => {
 })
 
 describe('changes from the cloud', () => {
-  const remoteBox = { slide: '1-1', text: 'From someone else', x: 0.1, y: 0.2, style: 'body', color: 'white', look: 'frosted' } as const
+  const remoteBox = {
+    slide: '1-1',
+    text: 'From someone else',
+    x: 0.1,
+    y: 0.2,
+    style: 'body',
+    color: 'white',
+    look: 'frosted',
+  } as const
 
   it('loads a whole deck, keeping the current slide and showing its backdrop', () => {
     const sections = structuredClone(SEED_SECTIONS)
@@ -491,7 +508,11 @@ describe('changes from the cloud', () => {
   it('puts sections in the cloud’s order, keeping ones it does not list at the end', () => {
     const ids = deck().sections.map((s) => s.id)
     deck().orderSections([ids[2], ids[0]])
-    expect(deck().sections.map((s) => s.id)).toEqual([ids[2], ids[0], ...ids.filter((id) => id !== ids[0] && id !== ids[2])])
+    expect(deck().sections.map((s) => s.id)).toEqual([
+      ids[2],
+      ids[0],
+      ...ids.filter((id) => id !== ids[0] && id !== ids[2]),
+    ])
   })
 })
 

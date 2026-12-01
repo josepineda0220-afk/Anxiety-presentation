@@ -10,7 +10,12 @@ import {
   type TextCursor,
 } from './format'
 
-const box = (text: string, patch: Partial<FormattedText> = {}): FormattedText => ({ text, style: 'body', color: 'white', ...patch })
+const box = (text: string, patch: Partial<FormattedText> = {}): FormattedText => ({
+  text,
+  style: 'body',
+  color: 'white',
+  ...patch,
+})
 const at = (start: number, end = start): TextCursor => ({ start, end })
 
 /** Applies a pick the way the store does, keeping the text. */
@@ -65,8 +70,16 @@ describe('picking a size or colour', () => {
 
   it('changes the whole box when it is not being typed in, leaving the other attribute alone', () => {
     const mixed = box('one two', { sizes: 'h0-3', colors: 'g4-7' })
-    expect(pick(mixed, null, { style: 'small' }).box).toMatchObject({ style: 'small', sizes: undefined, colors: 'g4-7' })
-    expect(pick(mixed, null, { color: 'black' }).box).toMatchObject({ color: 'black', colors: undefined, sizes: 'h0-3' })
+    expect(pick(mixed, null, { style: 'small' }).box).toMatchObject({
+      style: 'small',
+      sizes: undefined,
+      colors: 'g4-7',
+    })
+    expect(pick(mixed, null, { color: 'black' }).box).toMatchObject({
+      color: 'black',
+      colors: undefined,
+      sizes: 'h0-3',
+    })
   })
 
   it('becomes the base again once all the text matches', () => {

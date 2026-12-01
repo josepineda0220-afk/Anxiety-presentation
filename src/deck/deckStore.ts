@@ -23,7 +23,15 @@ import { isEditingConfigured } from '../sync/config'
 import type { SignInResult } from '../sync/firebase'
 import { isSyncReady } from '../sync/syncStatus'
 import { sameData, type PartData, type PartKind } from '../sync/schema'
-import { charFormats, editFormats, pickFormat, shownFormat, withFormats, type CharFormat, type TextCursor } from './format'
+import {
+  charFormats,
+  editFormats,
+  pickFormat,
+  shownFormat,
+  withFormats,
+  type CharFormat,
+  type TextCursor,
+} from './format'
 
 export type TextStyle = 'title' | 'heading' | 'body' | 'small'
 export type TextColor = 'white' | 'grey' | 'black'
@@ -195,7 +203,13 @@ function showLookOnStage(look: SlideLook) {
 /** After a section or slide look changed: the stage shows the current slide's. */
 function showCurrentLook(sections: Section[], slideId: string) {
   const section = findSectionForSlide(sections, slideId)
-  if (section) showLookOnStage(slideLook(section, section.slides.find((sl) => sl.id === slideId)))
+  if (section)
+    showLookOnStage(
+      slideLook(
+        section,
+        section.slides.find((sl) => sl.id === slideId),
+      ),
+    )
 }
 
 /** A look as a section keeps it: options at their default are left out. */
@@ -273,8 +287,7 @@ export const useDeck = create<DeckState>()(
       boxes: ALL_SEED_BOXES,
       format: { style: 'body', color: 'white', look: 'clear' },
 
-      setSlide: (slide) =>
-        set((s) => (s.slide === slide ? {} : { ...finishEditing(s), slide, selectedId: null })),
+      setSlide: (slide) => set((s) => (s.slide === slide ? {} : { ...finishEditing(s), slide, selectedId: null })),
 
       setInputMode: (on) =>
         set((s) => (on ? { inputMode: true } : { ...finishEditing(s), inputMode: false, selectedId: null })),
@@ -282,7 +295,9 @@ export const useDeck = create<DeckState>()(
       // Signed in and loaded: straight into input mode. Otherwise the gate asks for the password, or
       // waits for the cloud deck, so nothing is typed into a deck that is about to be replaced.
       requestInputMode: () =>
-        set((s) => (s.unlocked && isSyncReady() ? { inputMode: true, promptingPassword: false } : { promptingPassword: true })),
+        set((s) =>
+          s.unlocked && isSyncReady() ? { inputMode: true, promptingPassword: false } : { promptingPassword: true },
+        ),
 
       cancelPasswordPrompt: () => set({ promptingPassword: false }),
 
@@ -343,7 +358,9 @@ export const useDeck = create<DeckState>()(
         set((s) => {
           const rank = new Map(order.map((id, i) => [id, i]))
           const sections = [...s.sections].sort(
-            (a, b) => (rank.get(a.id) ?? order.length + s.sections.indexOf(a)) - (rank.get(b.id) ?? order.length + s.sections.indexOf(b)),
+            (a, b) =>
+              (rank.get(a.id) ?? order.length + s.sections.indexOf(a)) -
+              (rank.get(b.id) ?? order.length + s.sections.indexOf(b)),
           )
           return sections.every((sec, i) => sec === s.sections[i]) ? {} : { sections }
         }),
@@ -362,8 +379,7 @@ export const useDeck = create<DeckState>()(
           return { boxes: [...boxes, box], selectedId: box.id, editingId: box.id, textCursor: null }
         }),
 
-      updateBox: (id, patch) =>
-        set((s) => ({ boxes: s.boxes.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
+      updateBox: (id, patch) => set((s) => ({ boxes: s.boxes.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
 
       removeBox: (id) =>
         set((s) => ({
@@ -372,11 +388,12 @@ export const useDeck = create<DeckState>()(
           editingId: s.editingId === id ? null : s.editingId,
         })),
 
-      select: (id) =>
-        set((s) => ({ ...(s.editingId && s.editingId !== id ? finishEditing(s) : {}), selectedId: id })),
+      select: (id) => set((s) => ({ ...(s.editingId && s.editingId !== id ? finishEditing(s) : {}), selectedId: id })),
 
       startEditing: (id) =>
-        set((s) => (s.editingId === id ? {} : { ...finishEditing(s), selectedId: id, editingId: id, textCursor: null })),
+        set((s) =>
+          s.editingId === id ? {} : { ...finishEditing(s), selectedId: id, editingId: id, textCursor: null },
+        ),
 
       stopEditing: () => set((s) => finishEditing(s)),
 
@@ -424,7 +441,10 @@ export const useDeck = create<DeckState>()(
         set((s) => {
           const sections = s.sections.map((sec) =>
             sec.slides.some((sl) => sl.id === slideId)
-              ? { ...sec, slides: sec.slides.map((sl) => (sl.id === slideId ? withLook(sl, patch, sectionLook(sec)) : sl)) }
+              ? {
+                  ...sec,
+                  slides: sec.slides.map((sl) => (sl.id === slideId ? withLook(sl, patch, sectionLook(sec)) : sl)),
+                }
               : sec,
           )
           showCurrentLook(sections, s.slide)
@@ -463,7 +483,11 @@ export const useDeck = create<DeckState>()(
         set((s) => {
           const sections = s.sections.map((sec) =>
             sec.id === sectionId
-              ? { ...sec, backdrop, slides: sec.slides.map((sl) => withLook(sl, {}, sectionLook({ ...sec, backdrop }))) }
+              ? {
+                  ...sec,
+                  backdrop,
+                  slides: sec.slides.map((sl) => withLook(sl, {}, sectionLook({ ...sec, backdrop }))),
+                }
               : sec,
           )
           showCurrentLook(sections, s.slide)
@@ -474,7 +498,11 @@ export const useDeck = create<DeckState>()(
         set((s) => {
           const sections = s.sections.map((sec) =>
             sec.id === sectionId
-              ? { ...sec, cursorEffect, slides: sec.slides.map((sl) => withLook(sl, {}, sectionLook({ ...sec, cursorEffect }))) }
+              ? {
+                  ...sec,
+                  cursorEffect,
+                  slides: sec.slides.map((sl) => withLook(sl, {}, sectionLook({ ...sec, cursorEffect }))),
+                }
               : sec,
           )
           showCurrentLook(sections, s.slide)
@@ -485,7 +513,11 @@ export const useDeck = create<DeckState>()(
         set((s) => {
           const sections = s.sections.map((sec) =>
             sec.id === sectionId
-              ? { ...sec, particles, slides: sec.slides.map((sl) => withLook(sl, {}, sectionLook({ ...sec, particles }))) }
+              ? {
+                  ...sec,
+                  particles,
+                  slides: sec.slides.map((sl) => withLook(sl, {}, sectionLook({ ...sec, particles }))),
+                }
               : sec,
           )
           showCurrentLook(sections, s.slide)
@@ -524,7 +556,12 @@ export const useDeck = create<DeckState>()(
         const baseBoxes = cleaned.boxes ?? s.boxes
         const activeSec = findSectionForSlide(s.sections, s.slide)
         // A new section starts with the look of the slide it was added from.
-        const look = activeSec ? slideLook(activeSec, activeSec.slides.find((sl) => sl.id === s.slide)) : null
+        const look = activeSec
+          ? slideLook(
+              activeSec,
+              activeSec.slides.find((sl) => sl.id === s.slide),
+            )
+          : null
         const backdrop: BackdropTheme = look?.backdrop ?? 'blue'
         const sectionTitle = customTitle?.trim() || `New Section ${s.sections.length + 1}`
         const sectionId = `sec-${newId()}`
@@ -612,14 +649,13 @@ export const useDeck = create<DeckState>()(
           ...(fromSlide?.cursorEffect && { cursorEffect: fromSlide.cursorEffect }),
           ...(fromSlide?.particles && { particles: fromSlide.particles }),
         }
-        const templateBoxes: TextBox[] = makeTemplateSlideBoxes(
-          targetSec.title,
-          `Subtopic ${slideNumber}`,
-        ).map((box) => ({
-          ...box,
-          id: newId(),
-          slide: slideId,
-        }))
+        const templateBoxes: TextBox[] = makeTemplateSlideBoxes(targetSec.title, `Subtopic ${slideNumber}`).map(
+          (box) => ({
+            ...box,
+            id: newId(),
+            slide: slideId,
+          }),
+        )
 
         const sections = s.sections.map((sec) =>
           sec.id === targetSec.id ? { ...sec, slides: [...sec.slides, newSlide] } : sec,
@@ -649,9 +685,7 @@ export const useDeck = create<DeckState>()(
           const cleaned = finishEditing(s)
           const baseBoxes = cleaned.boxes ?? s.boxes
           const boxes = baseBoxes.filter((b) => b.slide !== targetSlideId)
-          const sections = s.sections.map((sec) =>
-            sec.id === section.id ? { ...sec, slides: remainingSlides } : sec,
-          )
+          const sections = s.sections.map((sec) => (sec.id === section.id ? { ...sec, slides: remainingSlides } : sec))
 
           if (s.slide === targetSlideId) {
             const nextSlide = remainingSlides[Math.min(slideIndex, remainingSlides.length - 1)]

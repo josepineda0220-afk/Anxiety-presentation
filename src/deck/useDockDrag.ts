@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { createTapDetector } from '../stage/gestures'
+import { layoutViewport } from '../viewport'
 
 const OFFSET_KEY = 'deck-tools-offset'
 /** Gap kept between the tools and the edge of the screen, in pixels. */
@@ -65,8 +66,9 @@ export function useDockDrag(layout: unknown) {
       bottom = Math.max(bottom, rect.bottom - current.y)
     }
     if (left === Infinity) return wanted
-    const { innerWidth: width, innerHeight: height } = window
-    const within = (value: number, min: number, max: number) => (min > max ? (min + max) / 2 : Math.min(Math.max(value, min), max))
+    const { width, height } = layoutViewport()
+    const within = (value: number, min: number, max: number) =>
+      min > max ? (min + max) / 2 : Math.min(Math.max(value, min), max)
     return {
       x: within(wanted.x, MARGIN - left, width - MARGIN - right),
       y: within(wanted.y, MARGIN - top, height - MARGIN - bottom),

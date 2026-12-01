@@ -23,7 +23,8 @@ type Fields = Record<string, unknown>
 const SIZE_FIELDS = ['style', 'sizes']
 const COLOR_FIELDS = ['color', 'colors']
 
-const isMixed = (...versions: Fields[]) => versions.some((version) => version.sizes !== undefined || version.colors !== undefined)
+const isMixed = (...versions: Fields[]) =>
+  versions.some((version) => version.sizes !== undefined || version.colors !== undefined)
 const same = (keys: string[], a: Fields, b: Fields) => keys.every((key) => sameData(a[key], b[key]))
 
 /**
@@ -37,7 +38,11 @@ function tiedFields(b: Fields, m: Fields, t: Fields): string[][] {
 }
 
 /** Merges slide lists by slide id: additions from both sides are kept, and a removal wins over no change. */
-function mergeSlides(base: SlideSpec[], mine: SlideSpec[], theirs: SlideSpec[]): { slides: SlideSpec[]; conflict: boolean } {
+function mergeSlides(
+  base: SlideSpec[],
+  mine: SlideSpec[],
+  theirs: SlideSpec[],
+): { slides: SlideSpec[]; conflict: boolean } {
   const byId = (slides: SlideSpec[]) => new Map(slides.map((slide) => [slide.id, slide]))
   const baseById = byId(base)
   const mineById = byId(mine)
@@ -57,7 +62,10 @@ function mergeSlides(base: SlideSpec[], mine: SlideSpec[], theirs: SlideSpec[]):
   }
 
   // Their order first, then slides only this device added, where it added them (at the end).
-  const order = [...theirs.map((slide) => slide.id), ...mine.map((slide) => slide.id).filter((id) => !theirsById.has(id))]
+  const order = [
+    ...theirs.map((slide) => slide.id),
+    ...mine.map((slide) => slide.id).filter((id) => !theirsById.has(id)),
+  ]
   const slides = order.map(pick).filter((slide): slide is SlideSpec => slide !== null)
   return { slides: slides.length > 0 ? slides : mine, conflict }
 }
@@ -90,7 +98,11 @@ export function threeWayMerge(base: PartData | null, mine: PartData | null, thei
 
   for (const key of keys) {
     if (key === 'slides' && Array.isArray(m.slides) && Array.isArray(t.slides)) {
-      const result = mergeSlides((b.slides as SlideSpec[] | undefined) ?? [], m.slides as SlideSpec[], t.slides as SlideSpec[])
+      const result = mergeSlides(
+        (b.slides as SlideSpec[] | undefined) ?? [],
+        m.slides as SlideSpec[],
+        t.slides as SlideSpec[],
+      )
       merged.slides = result.slides
       if (result.conflict) conflicts.push('slides')
       continue
@@ -139,7 +151,11 @@ function tidy(part: object): PartData {
  * the text, this device's value for any other field both changed, and the part kept rather than
  * removed if only one side removed it.
  */
-export function mergeKeepingBoth(base: PartData | null, mine: PartData | null, theirs: PartData | null): PartData | null {
+export function mergeKeepingBoth(
+  base: PartData | null,
+  mine: PartData | null,
+  theirs: PartData | null,
+): PartData | null {
   if (mine === null || theirs === null) return mine ?? theirs
   const { merged } = threeWayMerge(base, mine, theirs)
   if (merged === null) return merged

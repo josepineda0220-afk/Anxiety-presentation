@@ -71,7 +71,7 @@ export interface BackdropPalette {
 /** What most backdrops do with sparkle and the live field: white glints, no field, no snow. */
 const PLAIN_SPARKLE = { glint: '#ffffff', glintTint: 0, sparkleBoost: 1, festive: 0, snowy: false }
 
-export const BACKDROP_PALETTES: Record<BackdropTheme, BackdropPalette> = {
+const BACKDROP_PALETTES: Record<BackdropTheme, BackdropPalette> = {
   blue: {
     /** Renders as #10255a. */
     inner: '#26355f',

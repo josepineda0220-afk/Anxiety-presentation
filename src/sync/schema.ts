@@ -41,9 +41,20 @@ export const LIMITS = {
 /** How often the app saves a version while people edit. The rules allow one every 4 minutes or more. */
 export const SNAPSHOT_INTERVAL_MS = 5 * 60_000
 
-export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 
-export const REGION_IDS = ['amygdala', 'hippocampus', 'caudate', 'putamen', 'pallidum', 'thalamus', 'dlpfc', 'ofc', 'acc', 'insula'] as const
+const REGION_IDS = [
+  'amygdala',
+  'hippocampus',
+  'caudate',
+  'putamen',
+  'pallidum',
+  'thalamus',
+  'dlpfc',
+  'ofc',
+  'acc',
+  'insula',
+] as const
 
 export type PartKind = 'section' | 'box'
 
@@ -184,7 +195,9 @@ function slidesFromStored(raw: Record<string, unknown>): SlideSpec[] | null {
       focus: {
         regions: String((slideRegions as unknown[])[i] ?? '')
           .split(',')
-          .filter((region): region is SlideSpec['focus']['regions'][number] => (REGION_IDS as readonly string[]).includes(region)),
+          .filter((region): region is SlideSpec['focus']['regions'][number] =>
+            (REGION_IDS as readonly string[]).includes(region),
+          ),
         circuits: String((slideCircuits as unknown[])[i] ?? '') === 'cstc' ? ['cstc'] : [],
       },
     }
@@ -223,9 +236,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 function readSection(raw: Record<string, unknown>): SectionData | null {
   if (typeof raw.title !== 'string') return null
   if (!(BACKDROP_THEMES as readonly unknown[]).includes(raw.backdrop)) return null
-  const slides = Array.isArray(raw.slides)
-    ? (raw.slides as SlideSpec[]).map(cleanSlide)
-    : slidesFromStored(raw)
+  const slides = Array.isArray(raw.slides) ? (raw.slides as SlideSpec[]).map(cleanSlide) : slidesFromStored(raw)
   if (!slides) return null
   const section: SectionData = { title: raw.title, backdrop: raw.backdrop as BackdropTheme, slides }
   if (raw.cursorEffect === 'ripple' || raw.cursorEffect === 'off') section.cursorEffect = raw.cursorEffect
@@ -276,7 +287,13 @@ export function partDocument(
   uid: string,
 ): Record<string, unknown> {
   const content = data ?? previous ?? emptyPart(kind)
-  return { ...storedContent(kind, content), deleted: data === null, schemaVersion: SCHEMA_VERSION, revision, updatedBy: uid }
+  return {
+    ...storedContent(kind, content),
+    deleted: data === null,
+    schemaVersion: SCHEMA_VERSION,
+    revision,
+    updatedBy: uid,
+  }
 }
 
 /** A part's content fields as they are stored. */
@@ -289,7 +306,11 @@ export function storedContent(kind: PartKind, content: PartData): Record<string,
 /** What a tombstone holds for a part that is removed before it was ever saved with content. */
 function emptyPart(kind: PartKind): PartData {
   return kind === 'section'
-    ? { title: 'Removed section', backdrop: 'blue', slides: [{ id: 'removed', title: '', focus: { regions: [], circuits: [] } }] }
+    ? {
+        title: 'Removed section',
+        backdrop: 'blue',
+        slides: [{ id: 'removed', title: '', focus: { regions: [], circuits: [] } }],
+      }
     : { slide: 'removed', text: '', x: 0, y: 0, style: 'body', color: 'white', look: 'clear' }
 }
 
@@ -298,7 +319,8 @@ export function partProblem(kind: PartKind, data: PartData | null): string | nul
   if (data === null) return null
   if (kind === 'box') {
     const box = data as BoxData
-    if (box.text.length > LIMITS.textLength) return `A text box can hold up to ${LIMITS.textLength.toLocaleString()} characters.`
+    if (box.text.length > LIMITS.textLength)
+      return `A text box can hold up to ${LIMITS.textLength.toLocaleString()} characters.`
     if (Math.max(box.sizes?.length ?? 0, box.colors?.length ?? 0) > LIMITS.formatListLength) {
       return 'This text box changes size or colour too many times. Make more of it match.'
     }
@@ -309,7 +331,8 @@ export function partProblem(kind: PartKind, data: PartData | null): string | nul
   if (!section.title.trim()) return 'A section needs a title.'
   if (section.title.length > LIMITS.titleLength) return `Section titles can be up to ${LIMITS.titleLength} characters.`
   if (section.slides.length === 0) return 'A section needs at least one slide.'
-  if (section.slides.length > LIMITS.slidesPerSection) return `A section can have up to ${LIMITS.slidesPerSection} slides.`
+  if (section.slides.length > LIMITS.slidesPerSection)
+    return `A section can have up to ${LIMITS.slidesPerSection} slides.`
   if (section.slides.some((slide) => slide.title.length > LIMITS.titleLength || !ID_PATTERN.test(slide.id))) {
     return `Slide titles can be up to ${LIMITS.titleLength} characters.`
   }
@@ -344,7 +367,8 @@ export function encodeSnapshot(snapshot: DeckSnapshot): string {
 export function decodeSnapshot(json: string): DeckSnapshot | null {
   try {
     const raw = JSON.parse(json) as unknown
-    if (!isRecord(raw) || !Array.isArray(raw.sectionOrder) || !isRecord(raw.sections) || !isRecord(raw.boxes)) return null
+    if (!isRecord(raw) || !Array.isArray(raw.sectionOrder) || !isRecord(raw.sections) || !isRecord(raw.boxes))
+      return null
     const sections: Record<string, SectionData> = {}
     for (const [id, value] of Object.entries(raw.sections)) {
       const section = sectionFromDoc(value)
@@ -355,7 +379,9 @@ export function decodeSnapshot(json: string): DeckSnapshot | null {
       const box = boxFromDoc(value)
       if (box && ID_PATTERN.test(id)) boxes[id] = box
     }
-    const sectionOrder = (raw.sectionOrder as unknown[]).filter((id): id is string => typeof id === 'string' && id in sections)
+    const sectionOrder = (raw.sectionOrder as unknown[]).filter(
+      (id): id is string => typeof id === 'string' && id in sections,
+    )
     return { sectionOrder, sections, boxes }
   } catch {
     return null

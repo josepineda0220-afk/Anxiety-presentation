@@ -15,8 +15,22 @@ function Lighting() {
       <RimLight />
       <Environment resolution={256} frames={1}>
         <Lightformer form="rect" intensity={1.5} color="#fff3ea" position={[-4, 5, 6]} scale={[9, 6, 1]} />
-        <Lightformer form="rect" intensity={1.4} color="#9fc2ff" position={[7, 1, -2]} rotation-y={-Math.PI / 2} scale={[8, 7, 1]} />
-        <Lightformer form="rect" intensity={0.8} color="#ffc9ae" position={[0, -6, 3]} rotation-x={Math.PI / 2} scale={[9, 5, 1]} />
+        <Lightformer
+          form="rect"
+          intensity={1.4}
+          color="#9fc2ff"
+          position={[7, 1, -2]}
+          rotation-y={-Math.PI / 2}
+          scale={[8, 7, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={0.8}
+          color="#ffc9ae"
+          position={[0, -6, 3]}
+          rotation-x={Math.PI / 2}
+          scale={[9, 5, 1]}
+        />
       </Environment>
     </>
   )
