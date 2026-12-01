@@ -64,7 +64,7 @@ export interface BackdropPalette {
   sparkleBoost: number
   /** 0 to 1: the wash becomes a slowly moving field of red and green, like a live wallpaper. */
   festive: number
-  /** Sparkle on this backdrop turns the dots into small snowflakes that fall. */
+  /** This backdrop's dots are always small falling snowflakes, whatever the dot style. */
   snowy: boolean
 }
 
@@ -386,7 +386,7 @@ const dustVertex = /* glsl */ `
     vHue = fract(aWander.z * 0.37 + aMotion.x * 1.9);
     // The sprite grows to leave room for the star's rays, or a snowflake's arms, in the same space;
     // the core is drawn the same size as before.
-    vScale = 1.0 + 3.5 * uSparkle;
+    vScale = 1.0 + 3.5 * max(uSparkle, uSnow);
 
     // A sprite under about 1.5 px flickers as it moves, so hold that size and dim it instead.
     float smallest = 1.5 * uPixelRatio;
@@ -608,7 +608,7 @@ export function Backdrop() {
     made.material.uniforms.uOver.value = initial.dustOver
     made.material.uniforms.uGain.value = initial.dustGain
     made.material.uniforms.uSparkle.value = useStage.getState().particles === 'sparkle' ? 1 : 0
-    made.material.uniforms.uSnow.value = initial.snowy ? made.material.uniforms.uSparkle.value : 0
+    made.material.uniforms.uSnow.value = initial.snowy ? 1 : 0
     made.material.uniforms.uBoost.value = initial.sparkleBoost
     made.material.uniforms.uGlint.value.set(initial.glint)
     made.material.uniforms.uGlintTint.value = initial.glintTint
@@ -635,7 +635,7 @@ export function Backdrop() {
     easing.damp(dusted.uOver, 'value', palette.dustOver, BACKDROP_SETTLE, dt)
     easing.damp(dusted.uGain, 'value', palette.dustGain, BACKDROP_SETTLE, dt)
     easing.damp(dusted.uSparkle, 'value', particles === 'sparkle' ? 1 : 0, BACKDROP_SETTLE, dt)
-    easing.damp(dusted.uSnow, 'value', palette.snowy && particles === 'sparkle' ? 1 : 0, BACKDROP_SETTLE, dt)
+    easing.damp(dusted.uSnow, 'value', palette.snowy ? 1 : 0, BACKDROP_SETTLE, dt)
     easing.damp(dusted.uBoost, 'value', palette.sparkleBoost, BACKDROP_SETTLE, dt)
     easing.dampC(dusted.uGlint.value, palette.glint, BACKDROP_SETTLE, dt)
     easing.damp(dusted.uGlintTint, 'value', palette.glintTint, BACKDROP_SETTLE, dt)

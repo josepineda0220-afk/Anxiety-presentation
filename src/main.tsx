@@ -8,6 +8,7 @@ import { useStageGestures } from './stage/useStageGestures'
 import { useDeck } from './deck/deckStore'
 import { InputControls } from './deck/InputControls'
 import { TextLayer } from './deck/TextLayer'
+import { SnowCover } from './deck/SnowCover'
 import { isTyping } from './deck/keys'
 import { goToSection, goToSlide, stepSlide } from './deck/slides'
 import { isCloudConfigured } from './sync/config'
@@ -47,6 +48,7 @@ function App() {
       <BrainStage />
       <TextLayer />
       <InputControls />
+      <SnowCover />
     </>
   )
 }

@@ -21,6 +21,8 @@ password can edit it, from any device, at the same time as everyone else.
   - Each slide has its own **Brain** side, **Backdrop** colour, **Cursor** effect (**Move away**, **Ripple**
     or **Off**) and **Dots** (**Plain** or **Sparkle**). A new slide starts with the look of the slide it
     was added from, and **All slides** gives every slide in the section the current slide's look.
+  - **Red & Green** always brings falling snow. Given a few minutes it settles: along the top of a
+    **Frosted** box, on the letters of a **Clear** box, and on the tools, never on the brain.
   - Click **Text box** to add text, drag to position, drag handles to resize, and double-click to edit.
   - **Size** (Title, Heading, Body, Small) and **colour** work like a word processor. With words selected,
     they change those words. With nothing selected, they apply to what you type next. With a box
@@ -212,6 +214,11 @@ uv run --no-project --python 3.13 --with bpy --with numpy --with scipy --with tr
 # 3. Compress it
 npx gltf-transform meshopt brain_raw.glb public/models/brain.glb --level medium
 ```
+
+The model in the repo also had its temporal poles repaired by hand on 2026-11-30, after these steps. The atlas
+is crumpled there, which left small holes and dents. The crumpled patches were cut out and refilled with smooth
+surface on both hemispheres. A fresh build from these steps brings the dents back, so repeat that repair after
+rebuilding.
 
 ## Credits
 
