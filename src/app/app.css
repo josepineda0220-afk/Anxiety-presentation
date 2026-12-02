@@ -136,9 +136,29 @@
   white-space: nowrap;
 }
 
-a.deck-row-title:hover,
 a.deck-row-title:focus-visible {
   text-decoration: underline;
+}
+
+/* Hover only where there is a real pointer: on a touch screen it sticks after a tap. */
+@media (hover: hover) {
+  a.deck-row-title:hover {
+    text-decoration: underline;
+  }
+
+  .row-button:hover:not(:disabled),
+  .trash-toggle:hover {
+    background: rgb(255 255 255 / 16%);
+  }
+
+  .deck-bar:hover {
+    opacity: 1;
+    transition-duration: 0.2s;
+  }
+
+  .deck-bar-button:hover:not(:disabled) {
+    background: rgb(40 56 100 / 80%);
+  }
 }
 
 .deck-row-actions {
@@ -163,8 +183,8 @@ a.deck-row-title:focus-visible {
   cursor: pointer;
 }
 
-.row-button:hover:not(:disabled),
-.trash-toggle:hover {
+.row-button:active:not(:disabled),
+.trash-toggle:active {
   background: rgb(255 255 255 / 16%);
 }
 
@@ -213,7 +233,6 @@ a.deck-row-title:focus-visible {
 }
 
 .deck-bar[data-active],
-.deck-bar:hover,
 .deck-bar:focus-within {
   opacity: 1;
   transition-duration: 0.2s;
@@ -235,7 +254,7 @@ a.deck-row-title:focus-visible {
   backdrop-filter: blur(20px) saturate(160%);
 }
 
-.deck-bar-button:hover:not(:disabled) {
+.deck-bar-button:active:not(:disabled) {
   background: rgb(40 56 100 / 80%);
 }
 
@@ -268,8 +287,9 @@ a.deck-row-title:focus-visible {
   inset: 0;
   z-index: 4;
   display: grid;
-  place-items: center;
   padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: rgb(4 10 26 / 40%);
 }
 
@@ -396,4 +416,62 @@ a.deck-row-title:focus-visible {
   .deck-bar-title {
     display: none;
   }
+}
+
+/* Touch screens: no text selection from a long press on the bar, and buttons big enough for a finger. */
+.deck-bar {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+@media (pointer: coarse) {
+  .deck-bar-button {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .row-button,
+  .trash-toggle {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  .deck-row-title {
+    font-size: 17px;
+  }
+}
+
+/* Slab phones: the bar is one tight line, without the deck's title, clear of the notch. */
+html[data-form='slab'] .deck-bar {
+  top: max(8px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
+  gap: 4px;
+  max-width: calc(100vw - 16px);
+}
+
+html[data-form='slab'] .deck-bar-title {
+  display: none;
+}
+
+html[data-form='slab'] .deck-bar-button {
+  padding: 0 11px;
+  font-size: 13px;
+}
+
+/* A folding phone, closed: room for the bar, but not for the title beside it. */
+html[data-fold='cover'] .deck-bar {
+  top: max(10px, env(safe-area-inset-top));
+  right: 10px;
+}
+
+html[data-fold='cover'] .deck-bar-title {
+  display: none;
+}
+
+/* A folding phone, open: the home screen's card fills the width rather than sitting to one side. */
+html[data-fold='open'] .home-panel {
+  margin: 0 auto;
 }

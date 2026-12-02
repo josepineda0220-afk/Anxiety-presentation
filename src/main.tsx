@@ -11,6 +11,7 @@ import { BrainStage } from './stage/BrainStage'
 import { useStageGestures } from './stage/useStageGestures'
 import { isCloudConfigured } from './sync/config'
 import { useSession } from './sync/session'
+import { watchViewport } from './viewport'
 
 function App() {
   useStageGestures()
@@ -42,6 +43,9 @@ function App() {
     </>
   )
 }
+
+// Before the first render, so text is drawn at the right size from the first frame.
+watchViewport()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

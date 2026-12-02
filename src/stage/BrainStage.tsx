@@ -5,6 +5,8 @@ import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from '@react-thre
 import { BlendFunction, ToneMappingMode } from 'postprocessing'
 import { Backdrop, BACKDROP, RimLight } from './Backdrop'
 import { BrainModel } from './BrainModel'
+import { UploadedModel } from './UploadedModel'
+import { isUploadedModel, modelRecordIdOf, useModel } from '../model/modelStore'
 
 function Lighting() {
   return (
@@ -36,6 +38,15 @@ function Lighting() {
   )
 }
 
+/** The deck's model: the built-in brain, or the model imported into it once its file has loaded. */
+function DeckModel() {
+  const model = useModel((s) => s.model)
+  const file = useModel((s) => s.file)
+  if (!isUploadedModel(model)) return <BrainModel />
+  const modelId = modelRecordIdOf(model)
+  return file?.modelId === modelId ? <UploadedModel modelId={modelId} bytes={file.bytes} /> : null
+}
+
 export function BrainStage() {
   return (
     <Canvas
@@ -48,7 +59,7 @@ export function BrainStage() {
       <Backdrop />
       <Lighting />
       <Suspense fallback={null}>
-        <BrainModel />
+        <DeckModel />
       </Suspense>
       <EffectComposer multisampling={4}>
         <Bloom mipmapBlur intensity={0.75} luminanceThreshold={0.95} luminanceSmoothing={0.3} radius={0.72} />

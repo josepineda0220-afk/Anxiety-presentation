@@ -24,18 +24,26 @@ Cloud Firestore.
 
 Every layer is fixed to the layout viewport. Code that converts between pixels and layout positions uses
 `layoutViewport()` and `unitPx()` from `src/viewport.ts`, not `window.innerWidth`/`innerHeight`. On phones and
-tablets the window's inner size follows the pinch zoom and the on-screen keyboard.
+tablets the window's inner size follows the pinch zoom and the on-screen keyboard. `layoutViewport()` measures a hidden
+element fixed to the screen, like the text layer, and `watchViewport()` sets the CSS stage unit `--u` from the same
+measurement, because on iPhone Safari `vh` and the fixed layer disagree while the browser bars move.
+
+`watchViewport()` also marks the root element for the stylesheets: `data-form` is `slab` (an ordinary phone),
+`fold` (a folding phone such as iPhone Duo, whose screens are nearly square, with `data-fold` `cover` or `open`),
+`tablet` or `desktop`, judged from the shape of the whole screen; `data-tools` is `scroll` where each row of tools
+stays on one line and swipes sideways, or `wrap`. Desktop styles never depend on these.
 
 ## Modules
 
-| Module       | Responsibility                                                                                                                                                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/`   | Routing (`/` is the home screen, `/d/{deckId}` a deck), the home screen, the deck screen and its bar, the share and title dialogs, and Google sign-in.                                                                                            |
-| `src/stage/` | React Three Fiber scene. `BrainModel` frames and highlights parts; `Backdrop` draws the backdrop and particle field; `materials` implements the glass shell; `useStageGestures` and `gestures` handle turning, pinching, swiping and double taps. |
-| `src/brain/` | The built-in brain model: its parts and paths, with names matching nodes in `brain.glb`, and the camera framing for any combination of them.                                                                                                      |
-| `src/data/`  | Slide look settings and `blankDeck`, the starting content of a new deck.                                                                                                                                                                          |
-| `src/deck/`  | The open deck's store (`deckStore`, Zustand), text formatting (`format`, `editable`), text boxes and their layer, the toolbar, keyboard shortcuts and the snow overlay.                                                                           |
-| `src/sync/`  | Sign-in and the open deck (`cloudSync`, `session`), the deck library (`library`), the storage schema, the transport-agnostic sync engine, three-way merge, the Firestore transport, deck files and save status.                                   |
+| Module       | Responsibility                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/`   | Routing (`/` is the home screen, `/d/{deckId}` a deck), the home screen, the deck screen and its bar, the share and title dialogs, and Google sign-in.                                                                                                                                                                                                                                    |
+| `src/stage/` | React Three Fiber scene. `BrainModel` draws the brain and `UploadedModel` an imported model, both moved by `useModelMotion` (framing, idle turn, turning by hand, pulling apart, side shift); `Backdrop` draws the backdrop and particle field; `materials` implements the glass shell and the glow; `useStageGestures` and `gestures` handle turning, pinching, swiping and double taps. |
+| `src/brain/` | The built-in brain model: its parts and paths, with names matching nodes in `brain.glb`, and `planFocus`, the camera framing for any combination of a model's parts.                                                                                                                                                                                                                      |
+| `src/model/` | What any model offers slides (`catalog`), the open deck's model and its file (`modelStore`), and reading an imported glTF file and its parts (`gltfParts`).                                                                                                                                                                                                                               |
+| `src/data/`  | Slide look settings and `blankDeck`, the starting content of a new deck.                                                                                                                                                                                                                                                                                                                  |
+| `src/deck/`  | The open deck's store (`deckStore`, Zustand), text formatting (`format`, `editable`), text boxes and their layer, the toolbar, keyboard shortcuts and the snow overlay.                                                                                                                                                                                                                   |
+| `src/sync/`  | Sign-in and the open deck (`cloudSync`, `session`), the deck library (`library`), the storage schema, the transport-agnostic sync engine, three-way merge, the Firestore transport, deck files and save status.                                                                                                                                                                           |
 
 `main.tsx` mounts the stage and either the home screen or the deck screen. Firebase and the sync code load in
 separate chunks after the first paint, and only when the `VITE_FIREBASE_*` variables are set.
@@ -44,13 +52,15 @@ separate chunks after the first paint, and only when the `VITE_FIREBASE_*` varia
 
 Decks are stored as plain data in Cloud Firestore. HTTPS protects them in transit and Google encrypts them at rest.
 
-| Path                            | Contents                                                                                 |
-| ------------------------------- | ---------------------------------------------------------------------------------------- |
-| `decks/{deckId}`                | Card: title, owner (uid and email), editor emails, link access, model, trash flag, times |
-| `decks/{deckId}/index/main`     | Index: section order, text box ids, snapshot bookkeeping                                 |
-| `decks/{deckId}/sections/{id}`  | One section and its slides                                                               |
-| `decks/{deckId}/boxes/{id}`     | One text box                                                                             |
-| `decks/{deckId}/versions/{seq}` | Append-only snapshots of the whole deck                                                  |
+| Path                                    | Contents                                                                                 |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `decks/{deckId}`                        | Card: title, owner (uid and email), editor emails, link access, model, trash flag, times |
+| `decks/{deckId}/index/main`             | Index: section order, text box ids, snapshot bookkeeping                                 |
+| `decks/{deckId}/sections/{id}`          | One section and its slides                                                               |
+| `decks/{deckId}/boxes/{id}`             | One text box                                                                             |
+| `decks/{deckId}/versions/{seq}`         | Append-only snapshots of the whole deck                                                  |
+| `decks/{deckId}/models/{id}`            | A model's parts: ids, names in the file, the names and glow colours people gave them     |
+| `decks/{deckId}/models/{id}/chunks/{n}` | An imported model's glTF file, in pieces of up to 900 KB, written once                   |
 
 Deck ids are 20 random characters, since a shared deck can be opened by anyone with its link. Every document carries
 `schemaVersion` (3), `revision`, `updatedAt` (server time) and `updatedBy`. Removing a section or box writes it
@@ -63,10 +73,21 @@ in one batch for decks of up to about 450 parts.
 ### Models
 
 A slide's focus names the model's **parts** to light up and **paths** (ordered loops of parts) to trace, by id, plus
-an optional camera view. The card's `model` field says which model the ids belong to: `builtin:brain` today, whose
-parts are the brain regions and whose one path is the CSTC loop (`src/brain/regions.ts`). Ids a model does not know
-are ignored, so a deck always opens. Importing models of your own (`uploaded:{id}`) is planned: each will list the
-named parts in its file, and the same slide format will apply.
+an optional camera view. The card's `model` field says which model the ids belong to:
+
+- `builtin:brain`: the parts are the brain regions and the one path is the CSTC loop (`src/brain/regions.ts`). An
+  optional record, `models/brain`, holds the names and glow colours the deck gave its parts.
+- `uploaded:{id}`: a glTF model imported into the deck. Every node of the file with a mesh is a part, with id `n`
+  and the node's index (a model with more than 300 is grouped upward into fewer parts). `models/{id}` lists them,
+  and its `chunks` hold the file, so it needs no Firebase Storage. Importing writes the chunks, then the record,
+  then switches the card, and a new import is always a new id; the file never changes once saved. Downloaded files
+  are kept on the device in IndexedDB (`modelCache`), so a deck opens without downloading its model again.
+
+Ids a model does not know are ignored, so a deck always opens: a slide written for the brain shows a new model
+whole. `src/model/catalog.ts` describes either kind of model the same way, so framing, glowing and the model
+settings never need to know which it is. `cloudSync.openDeck` follows the card's model through `models.followModel`.
+Imported files may be compressed with meshopt or Draco. The glTF loader and its decoders are only downloaded for a
+deck that has an imported model, from the app's own origin.
 
 ## Sync and conflict handling
 
@@ -91,8 +112,9 @@ index shows a notice instead.
 ## Deck files
 
 A `.deck` file is a zip archive (written with fflate) holding `deck.json`: the format and its version, the app,
-title, model, export time, schema version and the whole deck as a snapshot. A later version will add the deck's
-model file beside it. `deckFile.decodeDeckFile` also reads the plain JSON backups written by the earlier single-deck
+title, model, export time, schema version and the whole deck as a snapshot. When the deck has them, `model.json`
+holds its model record and `model.bin` the imported model's file, so exporting and importing (and copying a deck)
+bring the model and its part names along. A file whose model is missing or incomplete opens with the brain. `deckFile.decodeDeckFile` also reads the plain JSON backups written by the earlier single-deck
 version of the app, converting brain regions and circuits into parts and paths. Every import is checked against the
 same limits as the rules, and always becomes a new deck.
 
@@ -106,7 +128,10 @@ same limits as the rules, and always becomes a new deck.
   unless it is in the Trash, but never its versions;
 - people may list only their own decks and those shared with them, through exactly those two queries;
 - a new deck's card must name the signed-in person as owner; only the owner may change sharing, the trash flag or
-  anything else on the card, and editors may only rename the deck;
+  anything else on the card, and editors may only rename the deck and switch its model, to the brain or to a model
+  the deck already holds;
+- an imported model's pieces can only be written before its record, and its record only once its last piece is
+  there; after that, only the names and colours of its parts can change;
 - documents contain exactly the expected fields, within size limits; `updatedBy` is the signed-in account,
   `updatedAt` is the server time and `revision` increases by exactly one;
 - versions can only be added, at most one every few minutes, and never changed;

@@ -5,7 +5,10 @@ import {
   LessEqualDepth,
   MeshBasicMaterial,
   MeshPhysicalMaterial,
+  MeshStandardMaterial,
   type IUniform,
+  type Material,
+  type Texture,
 } from 'three'
 
 /**
@@ -169,6 +172,79 @@ export function createStructureMaterial(options: StructureOptions = {}): {
       )
   }
   material.customProgramCacheKey = () => `brain-structure-${options.patch ? 'patch' : 'solid'}`
+
+  return { material, uniforms }
+}
+
+/**
+ * A piece of an imported model. It keeps the file's own look (colour, textures, roughness) until a
+ * slide lights something: then uFocus makes it glow like the brain's structures, and uDim fades the
+ * rest to a faint glass outline. Materials other than the standard ones become standard ones that
+ * keep their colour and texture.
+ */
+export function createPartMaterial(original: Material): {
+  material: MeshStandardMaterial
+  uniforms: StructureUniforms
+} {
+  const uniforms: StructureUniforms = {
+    uFocus: { value: 0 },
+    uDim: { value: 0 },
+    uGlow: { value: new Color('#ff7a3d') },
+    uPulse: { value: 0 },
+  }
+
+  let material: MeshStandardMaterial
+  if ((original as MeshStandardMaterial).isMeshStandardMaterial) {
+    material = (original as MeshStandardMaterial).clone()
+  } else {
+    const source = original as Material & { color?: Color; map?: Texture | null; vertexColors?: boolean }
+    material = new MeshStandardMaterial({
+      color: source.color?.clone() ?? new Color('#d9d4cc'),
+      map: source.map ?? null,
+      vertexColors: source.vertexColors ?? false,
+      roughness: 0.55,
+      metalness: 0.05,
+      side: original.side,
+    })
+  }
+  material.transparent = true
+  // Mostly opaque, so the file's own alpha still counts for glass and leaves.
+  material.opacity = original.opacity ?? 1
+
+  const base = material.customProgramCacheKey()
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uFocus = uniforms.uFocus
+    shader.uniforms.uDim = uniforms.uDim
+    shader.uniforms.uGlow = uniforms.uGlow
+    shader.uniforms.uPulse = uniforms.uPulse
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform float uFocus;
+         uniform float uDim;
+         uniform vec3 uGlow;
+         uniform float uPulse;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+         diffuseColor.rgb = mix(diffuseColor.rgb, uGlow, uFocus * 0.65);`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `#include <opaque_fragment>
+         float facing = saturate(abs(dot(normalize(vViewPosition), normal)));
+         float rim = pow(1.0 - facing, 2.4);
+         gl_FragColor.rgb += uGlow * uFocus * (0.18 + rim * 1.4 + uPulse * 0.22);
+         float quiet = uDim * (1.0 - uFocus);
+         // Flat faces have little rim, so the glass keeps a faint body of its own to stay readable.
+         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.62, 0.74, 0.92) * (0.18 + rim * 0.6), quiet);
+         gl_FragColor.a = mix(gl_FragColor.a, clamp(0.07 + rim * 0.3, 0.0, 1.0), quiet);`,
+      )
+  }
+  material.customProgramCacheKey = () => `deck-part-${base}`
 
   return { material, uniforms }
 }

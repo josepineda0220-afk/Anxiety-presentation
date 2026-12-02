@@ -60,14 +60,27 @@ The tools appear in three rows:
 1. **Sections:** switch sections with the tabs. Double-click a tab, or tap the open tab again, to rename it. Drag a
    tab, or focus it and press `Alt` + `←`/`→`, to reorder sections. **+ Section**, **Rename** and **Remove** sit
    beside the tabs.
-2. **This slide:** move between the section's slides, add (**+**) or remove (**−**) slides, and set the slide's
-   look (see below).
+2. **This slide:** move between the section's slides, add (**+**) or remove (**−**) slides, open the
+   **3D model** settings, and set the slide's look (see below).
 3. **Text:** add and edit text boxes, set their formatting, and see the save status. The clock icon opens the
    version history, and **Done** returns to presenting.
+
+Tools with several choices (**Side**, **Backdrop**, **Cursor**, **Dots**, **Size**, **Colour** and **Box**) show only
+the current choice. Click or tap one to open a small menu of the others, and pick one; `Esc` or a click elsewhere
+closes it.
 
 **Hide tools** folds the rows into a single compact bar, and **Show tools** restores them. Drag the grip above the
 tools, or any empty part of a toolbar, to move them; double-click or double-tap the grip to return them to the
 bottom of the screen. Every control works with a mouse or on a touchscreen.
+
+The tools adapt to the screen:
+
+- **Phones** (and the outside screen of a folding phone such as iPhone Duo): each row of tools stays on one line;
+  swipe along a row to reach the rest. Move the tools by their grip. To reorder sections, hold a section tab for a
+  moment, then drag it.
+- **iPhone Duo, open**: held upright, the rows wrap onto a few lines as on iPad; held sideways, they swipe like a
+  phone's, with the hint kept to one line.
+- **iPad and computers**: the rows wrap onto as many lines as they need.
 
 ### Text boxes
 
@@ -77,9 +90,11 @@ bottom of the screen. Every control works with a mouse or on a touchscreen.
 | Move a box            | Drag it                             | Drag it             |
 | Resize a box          | Drag a handle                       | Drag a handle       |
 | Fit a box to its text | Double-click a handle               | Double-tap a handle |
-| Edit text             | Double-click, or select and `Enter` | Tap a selected box  |
+| Edit text             | Double-click, or select and `Enter` | Tap a selected box¹ |
 | Finish editing        | `Esc` or **Finish**                 | **Finish**          |
 | Delete a box          | `Delete`, or the bin icon           | The bin icon        |
+
+¹ A quick tap. Holding a finger on a box and letting go without moving it leaves it selected.
 
 **Size** (Title, Heading, Body, Small) and **colour** behave like a word processor:
 
@@ -88,6 +103,25 @@ bottom of the screen. Every control works with a mouse or on a touchscreen.
 - with a box selected but not being edited, they change all of its text.
 
 **Clear** and **Frosted** set the look of the whole box.
+
+### 3D model
+
+Every deck shows the built-in brain until you import a model of your own. Select **3D model** in the tools:
+
+- **Import 3D model…** takes a `.glb` file (or a `.gltf` with everything inside it) of up to 25 MB. Models
+  compressed with Draco or meshopt work too. Everyone who can open the deck sees the model, and copies and exported
+  `.deck` files keep it.
+- Straight after an import, **Name the parts** lists every part found in the file with a first guess at its name.
+  Tap a name to light that part up on the model and see which it is, correct any that are wrong, then select
+  **These names are right**. **Later** leaves the guesses for now; a dot on **3D model** reminds you.
+- **Glows on slide…** lists the model's parts (and, for the brain, its paths). Turn on the ones this slide should
+  light up: they glow and the camera frames them, while the rest of the model fades to glass. With nothing on, the
+  whole model shows, turning slowly.
+- **Parts** lets you rename any part, change its glow colour, light it up to find it (the eye), and choose every
+  slide it glows on at once.
+- **Use the brain** switches back to the built-in brain. The imported model and its names stay with the deck.
+
+Slides remember their parts for each model, so switching models and back loses nothing.
 
 ### Slide looks
 

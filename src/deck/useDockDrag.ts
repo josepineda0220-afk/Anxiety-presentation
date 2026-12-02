@@ -5,8 +5,8 @@ import { layoutViewport } from '../viewport'
 const OFFSET_KEY = 'deck-tools-offset'
 /** Gap kept between the tools and the edge of the screen, in pixels. */
 const MARGIN = 8
-/** A press that moves less than this is a click, not a drag. */
-const DRAG_SLOP = 4
+/** A press that moves less than this, in pixels, is a click or tap, not a drag. */
+const DRAG_SLOP = { mouse: 4, touch: 10 }
 /** Presses on these do their own thing; anywhere else on the tools starts a drag. */
 const INTERACTIVE = 'button, input, select, textarea, a, [role="radio"], [draggable="true"]'
 
@@ -44,7 +44,14 @@ export function useDockDrag(layout: unknown) {
   const dockRef = useRef<HTMLDivElement>(null)
   const [offset, setOffsetState] = useState(readOffset)
   const offsetRef = useRef(offset)
-  const drag = useRef<{ pointerX: number; pointerY: number; from: Offset; moved: boolean; grip: boolean } | null>(null)
+  const drag = useRef<{
+    pointerX: number
+    pointerY: number
+    from: Offset
+    moved: boolean
+    grip: boolean
+    id: number
+  } | null>(null)
   const taps = useRef(createTapDetector())
 
   /** The nearest offset to the one asked for that keeps every toolbar fully on screen. */
@@ -96,24 +103,36 @@ export function useDockDrag(layout: unknown) {
     const target = event.target as HTMLElement
     const grip = target.closest('.toolbar-grip') !== null
     if (!grip && target.closest(INTERACTIVE)) return
-    drag.current = { pointerX: event.clientX, pointerY: event.clientY, from: offsetRef.current, moved: false, grip }
+    // Where the rows scroll sideways, a finger on one scrolls it: only the grip moves the tools.
+    if (!grip && event.pointerType !== 'mouse' && document.documentElement.dataset.tools === 'scroll') return
+    // A second finger does not take over a drag already under way.
+    if (drag.current) return
+    drag.current = {
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+      from: offsetRef.current,
+      moved: false,
+      grip,
+      id: event.pointerId,
+    }
     target.setPointerCapture(event.pointerId)
   }
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
-    if (!d) return
+    if (!d || d.id !== event.pointerId) return
     const dx = event.clientX - d.pointerX
     const dy = event.clientY - d.pointerY
-    if (!d.moved && Math.hypot(dx, dy) < DRAG_SLOP) return
+    const slop = event.pointerType === 'mouse' ? DRAG_SLOP.mouse : DRAG_SLOP.touch
+    if (!d.moved && Math.hypot(dx, dy) < slop) return
     d.moved = true
     setOffset(fit({ x: d.from.x + dx, y: d.from.y + dy }))
   }
 
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
+    if (!d || d.id !== event.pointerId) return
     drag.current = null
-    if (!d) return
     if (d.moved) {
       saveOffset(offsetRef.current)
       taps.current.reset()

@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { motion } from 'motion/react'
 import type { Section } from '../../data/sections'
@@ -104,6 +104,13 @@ interface SectionTabsProps {
 
 /** How far a press must move, in pixels, before it drags a tab instead of tapping it. */
 const DRAG_START = { mouse: 5, touch: 10 }
+/**
+ * Where the row scrolls sideways, a finger has to rest on a tab this long, in milliseconds, before
+ * it can drag it. A quicker swipe scrolls the row.
+ */
+const HOLD_MS = 300
+
+const rowsScroll = () => document.documentElement.dataset.tools === 'scroll'
 
 /** Where a dragged tab would land: before or after the tab nearest the pointer. */
 function dropIndex(tabs: { id: string; rect: DOMRect }[], x: number, y: number): number {
@@ -124,8 +131,8 @@ function dropIndex(tabs: { id: string; rect: DOMRect }[], x: number, y: number):
 
 /**
  * The section tabs. A click or tap opens a section; double-clicking (or tapping the open one again)
- * renames it; dragging one, with a mouse or a finger, moves it. Alt with an arrow key moves the
- * focused tab too.
+ * renames it; dragging one, with a mouse or a finger, moves it. Where the row scrolls sideways, a
+ * finger holds a tab for a moment before dragging it. Alt with an arrow key moves the focused tab too.
  */
 function SectionTabs({
   sections,
@@ -144,6 +151,46 @@ function SectionTabs({
   /** Set when a drag ends, so the click that follows it does not also open the section. */
   const dragged = useRef(false)
   const [drag, setDrag] = useState<{ id: string; order: string[] } | null>(null)
+  /** Whether the press on a tab may drag it: at once, or after a hold where the row scrolls. */
+  const armed = useRef(false)
+  const holdTimer = useRef(0)
+  const groupRef = useRef<HTMLDivElement>(null)
+
+  // Once a held tab is being dragged, the finger moves the tab and does not scroll the row.
+  useEffect(() => {
+    const group = groupRef.current
+    if (!group) return
+    const hold = (event: TouchEvent) => {
+      if (armed.current && press.current) event.preventDefault()
+    }
+    group.addEventListener('touchmove', hold, { passive: false })
+    return () => {
+      group.removeEventListener('touchmove', hold)
+      window.clearTimeout(holdTimer.current)
+    }
+  }, [])
+
+  const startPress = (event: ReactPointerEvent<HTMLButtonElement>, sectionId: string) => {
+    press.current = { id: sectionId, x: event.clientX, y: event.clientY, pointerId: event.pointerId }
+    window.clearTimeout(holdTimer.current)
+    armed.current = event.pointerType === 'mouse' || !rowsScroll()
+    if (armed.current) return
+    const tab = event.currentTarget
+    const pointerId = event.pointerId
+    const order = sections.map((sec) => sec.id)
+    holdTimer.current = window.setTimeout(() => {
+      if (press.current?.pointerId !== pointerId) return
+      armed.current = true
+      try {
+        tab.setPointerCapture(pointerId)
+      } catch {
+        // The finger has already lifted.
+      }
+      // The tab lifts at once, so it is clear the hold worked.
+      setDrag({ id: sectionId, order })
+      navigator.vibrate?.(10)
+    }, HOLD_MS)
+  }
 
   const byId = new Map(sections.map((sec) => [sec.id, sec]))
   const shown = drag
@@ -156,6 +203,12 @@ function SectionTabs({
     if (!drag) {
       const limit = event.pointerType === 'mouse' ? DRAG_START.mouse : DRAG_START.touch
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) < limit) return
+      if (!armed.current) {
+        // Moved before the hold was up: a swipe, and the row scrolls.
+        window.clearTimeout(holdTimer.current)
+        press.current = null
+        return
+      }
       event.currentTarget.setPointerCapture(event.pointerId)
     }
     const order = drag?.order ?? sections.map((sec) => sec.id)
@@ -173,6 +226,8 @@ function SectionTabs({
     const start = press.current
     if (!start || start.pointerId !== event.pointerId) return
     press.current = null
+    armed.current = false
+    window.clearTimeout(holdTimer.current)
     if (!drag) return
     dragged.current = true
     if (keep) useDeck.getState().moveSection(drag.id, drag.order.indexOf(drag.id))
@@ -180,7 +235,7 @@ function SectionTabs({
   }
 
   return (
-    <div className="tool-group section-tabs" aria-label="Sections">
+    <div className="tool-group section-tabs" aria-label="Sections" ref={groupRef}>
       <span className="tool-label">Section</span>
       {shown.map((sec, index) => {
         const isActive = sec.id === activeId
@@ -218,8 +273,7 @@ function SectionTabs({
             onPointerDown={(event) => {
               tabPointer.current = event.pointerType
               dragged.current = false
-              if (event.button === 0)
-                press.current = { id: sec.id, x: event.clientX, y: event.clientY, pointerId: event.pointerId }
+              if (event.button === 0) startPress(event, sec.id)
             }}
             onPointerMove={onPointerMove}
             onPointerUp={(event) => endPress(event, true)}

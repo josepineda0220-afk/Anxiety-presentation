@@ -20,15 +20,19 @@ import { APP_NAME } from './config'
 import { decodeDeckFile, deckFileName, downloadFile, encodeDeckFile, type DeckFileContent } from './deckFile'
 import { getFirebase, type AuthUser } from './firebase'
 import { BATCH_LIMIT, collectionFor, guarded, indexPath, readIndex } from './firestoreTransport'
+import { copyModel, readModelForExport, saveModelRecord, uploadModel } from './models'
 import {
+  BRAIN_RECORD_ID,
   DEFAULT_MODEL,
   LIMITS,
+  MODEL_PATTERN,
   SCHEMA_VERSION,
   boxFromDoc,
   cardFromDoc,
   cleanTitle,
   deckToSnapshot,
   isEmail,
+  newId,
   normalizeEmail,
   partDocument,
   sectionFromDoc,
@@ -48,11 +52,7 @@ function connection(): { db: Firestore; uid: string; email: string } {
 }
 
 /** A deck id nobody can guess, since anyone who has a shared deck's link can open it. */
-export function newDeckId(): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
-  const bytes = crypto.getRandomValues(new Uint8Array(20))
-  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join('')
-}
+export const newDeckId = newId
 
 const byNewest = (a: DeckCard, b: DeckCard) => Math.max(b.editedAt, b.createdAt) - Math.max(a.editedAt, a.createdAt)
 
@@ -135,7 +135,8 @@ export async function createDeck(content: DeckFileContent): Promise<string> {
         ownerEmail: email,
         editorEmails: [],
         linkAccess: 'none',
-        model: content.model || DEFAULT_MODEL,
+        // An imported model is saved into the deck afterwards, and the card switched to it then.
+        model: content.model && !content.model.startsWith('uploaded:') ? content.model : DEFAULT_MODEL,
         trashed: false,
         createdAt: serverTimestamp(),
         editedAt: serverTimestamp(),
@@ -179,6 +180,10 @@ export async function updateCard(deckId: string, change: CardChange): Promise<vo
   if (change.title !== undefined) update.title = cleanTitle(change.title)
   if (change.linkAccess !== undefined) update.linkAccess = change.linkAccess
   if (change.trashed !== undefined) update.trashed = change.trashed
+  if (change.model !== undefined) {
+    if (!MODEL_PATTERN.test(change.model)) throw new Error('That is not a model this app knows.')
+    update.model = change.model
+  }
   if (change.editorEmails !== undefined) {
     const emails = [...new Set(change.editorEmails.map(normalizeEmail))].filter(isEmail)
     if (emails.length > LIMITS.editors) throw new Error(`A deck can have up to ${LIMITS.editors} editors.`)
@@ -218,21 +223,56 @@ export async function readDeck(deckId: string): Promise<{ card: DeckCard; deck: 
   return { card, deck }
 }
 
-/** Makes this person their own copy of a deck, and returns the copy's id. */
+/**
+ * Makes this person their own copy of a deck, model and all, and returns the copy's id. If the model
+ * cannot be copied, the copy keeps its slides and shows the brain.
+ */
 export async function copyDeck(deckId: string): Promise<string> {
   const { card, deck } = await readDeck(deckId)
-  return createDeck({ title: `Copy of ${card.title}`, model: card.model, deck })
+  const copyId = await createDeck({ title: `Copy of ${card.title}`, model: card.model, deck })
+  try {
+    const model = await copyModel(deckId, copyId, card.model)
+    if (model !== DEFAULT_MODEL) await updateCard(copyId, { model })
+  } catch {
+    // The slides are what matter; the model can be imported again.
+  }
+  return copyId
 }
 
-/** Downloads a deck as a .deck file. */
+/** Downloads a deck as a .deck file, with its imported model and the names given its parts. */
 export async function exportDeck(deckId: string): Promise<void> {
   const { card, deck } = await readDeck(deckId)
-  const bytes = encodeDeckFile({ title: card.title, model: card.model, deck }, APP_NAME)
+  const model = await readModelForExport(deckId, card.model)
+  const bytes = encodeDeckFile(
+    {
+      title: card.title,
+      model: card.model,
+      deck,
+      modelRecord: model?.record,
+      modelBytes: model?.bytes ? new Uint8Array(model.bytes) : undefined,
+    },
+    APP_NAME,
+  )
   downloadFile(deckFileName(card.title), bytes, 'application/zip')
 }
 
-/** Reads a deck file and saves it as a new deck this person owns. Returns the new deck's id. */
+/** Reads a deck file and saves it as a new deck this person owns, model and all. Returns its id. */
 export async function importDeckFile(file: Blob): Promise<string> {
   const content = decodeDeckFile(new Uint8Array(await file.arrayBuffer()))
-  return createDeck(content)
+  const deckId = await createDeck(content)
+  const record = content.modelRecord
+  try {
+    if (record?.kind === 'builtin') {
+      await saveModelRecord(deckId, BRAIN_RECORD_ID, () => record)
+    } else if (record && content.modelBytes) {
+      const bytes = content.modelBytes.slice().buffer
+      const { name, format, parts, onboarded } = record
+      const modelFile = { name, format: format || ('glb' as const), bytes }
+      const modelId = await uploadModel(deckId, modelFile, parts, undefined, newId(), onboarded)
+      await updateCard(deckId, { model: `uploaded:${modelId}` })
+    }
+  } catch {
+    // The slides are in; the model can be imported again from the deck's 3D model settings.
+  }
+  return deckId
 }

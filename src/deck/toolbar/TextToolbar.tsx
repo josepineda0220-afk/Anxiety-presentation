@@ -1,7 +1,8 @@
 import { motion } from 'motion/react'
 import { shownTextFormat, useDeck, type BoxLook, type TextColor, type TextStyle } from '../deckStore'
 import { noteToolbarPress } from '../TextBox'
-import { AddBoxButton, Choice, DoneButton, EditTextButton, Icon, SyncBadge, rowMotion, type Option } from './parts'
+import { AddBoxButton, DoneButton, EditTextButton, Icon, SyncBadge, rowMotion, type Option } from './parts'
+import { ToolMenu } from './ToolMenu'
 
 const STYLES: Option<TextStyle>[] = [
   { value: 'title', label: 'Title' },
@@ -16,9 +17,9 @@ const COLORS: Option<TextColor>[] = [
   { value: 'grey', label: 'Grey' },
 ]
 
-const LOOKS: Option<BoxLook>[] = [
-  { value: 'clear', label: 'Clear' },
-  { value: 'frosted', label: 'Frosted' },
+const LOOKS: (Option<BoxLook> & { hint: string })[] = [
+  { value: 'clear', label: 'Clear', hint: 'Text straight on the slide' },
+  { value: 'frosted', label: 'Frosted', hint: 'Text on a frosted glass panel' },
 ]
 
 /** The bottom row: text boxes, their size, colour and look, and the save state. */
@@ -48,37 +49,39 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
 
       <span className="tool-sep" />
 
-      <Choice
-        label="Text size"
+      <ToolMenu
+        label="Size"
+        description={selected ? 'Text size' : 'Text size for the next box'}
         value={textStyle}
         options={STYLES}
         onChange={(style) => deck.applyFormat({ style })}
-        hint={(option) => `${option.label} size`}
-      >
-        {(option) => (
+        renderOption={(option) => (
           <span className="tool-style" data-style={option.value}>
             {option.label}
           </span>
         )}
-      </Choice>
-
-      <span className="tool-sep" />
-
-      <Choice
-        label="Text colour"
+      />
+      <ToolMenu
+        label="Colour"
+        description={selected ? 'Text colour' : 'Text colour for the next box'}
         value={textColor}
         options={COLORS}
         onChange={(color) => deck.applyFormat({ color })}
-        swatches
-      >
-        {(option) => <span className="swatch" data-color={option.value} />}
-      </Choice>
-
-      <span className="tool-sep" />
-
-      <Choice label="Box" value={shown.look} options={LOOKS} onChange={(look) => deck.applyFormat({ look })}>
-        {(option) => option.label}
-      </Choice>
+        renderValue={(option) => <span className="swatch" data-color={option?.value} aria-hidden="true" />}
+        renderOption={(option) => (
+          <>
+            <span className="swatch" data-color={option.value} aria-hidden="true" />
+            {option.label}
+          </>
+        )}
+      />
+      <ToolMenu
+        label="Box"
+        description={selected ? 'Box background' : 'Box background for the next box'}
+        value={shown.look}
+        options={LOOKS}
+        onChange={(look) => deck.applyFormat({ look })}
+      />
 
       <span className="tool-sep" />
 

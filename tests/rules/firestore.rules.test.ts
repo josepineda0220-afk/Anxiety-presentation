@@ -12,6 +12,7 @@ import {
   type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing'
 import {
+  Bytes,
   Timestamp,
   arrayUnion,
   collection,
@@ -35,6 +36,7 @@ import {
   boxToData,
   deckToSnapshot,
   encodeSnapshot,
+  modelRecordToDoc,
   partDocument,
   sectionToData,
   storedContent,
@@ -817,5 +819,125 @@ describe('restoring a version', () => {
       updatedBy: OWNER.uid,
     })
     await assertSucceeds(batch.commit())
+  })
+})
+
+describe('a deck’s 3D model', () => {
+  const MODEL = `${DECK}/models/m1`
+  const parts = [
+    { id: 'n0', node: 'Body', label: '', color: '' },
+    { id: 'n3', node: 'Wheel_FL', label: 'Front wheel', color: '#ff6a2b' },
+  ]
+  const modelDoc = (overrides: Record<string, unknown> = {}, uid = OWNER.uid, revision = 1) => ({
+    schemaVersion: SCHEMA_VERSION,
+    revision,
+    updatedAt: serverTimestamp(),
+    updatedBy: uid,
+    ...modelRecordToDoc({
+      kind: 'uploaded',
+      name: 'rover.glb',
+      format: 'glb',
+      byteLength: 2000,
+      chunkCount: 2,
+      parts,
+      onboarded: false,
+    }),
+    ...overrides,
+  })
+  const chunkDoc = (uid = OWNER.uid, size = 1000) => ({
+    schemaVersion: SCHEMA_VERSION,
+    revision: 1,
+    updatedAt: serverTimestamp(),
+    updatedBy: uid,
+    data: Bytes.fromUint8Array(new Uint8Array(size)),
+  })
+  const brainDoc = (uid = OWNER.uid, revision = 1) => ({
+    schemaVersion: SCHEMA_VERSION,
+    revision,
+    updatedAt: serverTimestamp(),
+    updatedBy: uid,
+    ...modelRecordToDoc({
+      kind: 'builtin',
+      name: 'Brain',
+      format: '',
+      byteLength: 0,
+      chunkCount: 0,
+      parts: [{ id: 'amygdala', node: 'amygdala', label: 'Alarm centre', color: '' }],
+      onboarded: true,
+    }),
+  })
+  /** An uploaded model already saved: its two pieces and its record. */
+  const seedModel = (overrides: Record<string, unknown> = {}) =>
+    seed({
+      [`${MODEL}/chunks/0`]: { ...chunkDoc(), updatedAt: minutesAgo(5) },
+      [`${MODEL}/chunks/1`]: { ...chunkDoc(), updatedAt: minutesAgo(5) },
+      [MODEL]: { ...modelDoc(), updatedAt: minutesAgo(5), ...overrides },
+    })
+
+  it('lets the owner and editors save a model file in pieces, then its record', async () => {
+    await seedCard()
+    for (const [db, uid] of [
+      [owner(), OWNER.uid],
+      [editor(), EDITOR.uid],
+    ] as const) {
+      const path = `${DECK}/models/m-${uid}`
+      await assertSucceeds(setDoc(doc(db, `${path}/chunks/0`), chunkDoc(uid)))
+      await assertSucceeds(setDoc(doc(db, `${path}/chunks/1`), chunkDoc(uid)))
+      await assertSucceeds(setDoc(doc(db, path), modelDoc({}, uid)))
+    }
+  })
+
+  it('refuses a record before its file is saved, and pieces added after it', async () => {
+    await seedCard()
+    await assertFails(setDoc(doc(owner(), MODEL), modelDoc()))
+    await seedModel()
+    await assertFails(setDoc(doc(owner(), `${MODEL}/chunks/2`), chunkDoc()))
+  })
+
+  it('refuses pieces that are too big, numbered past the limit, or changed later', async () => {
+    await seedCard()
+    await assertFails(setDoc(doc(owner(), `${MODEL}/chunks/0`), chunkDoc(OWNER.uid, 921601)))
+    await assertFails(setDoc(doc(owner(), `${MODEL}/chunks/30`), chunkDoc()))
+    await assertFails(setDoc(doc(owner(), `${MODEL}/chunks/x`), chunkDoc()))
+    await seedModel()
+    await assertFails(setDoc(doc(owner(), `${MODEL}/chunks/0`), chunkDoc()))
+  })
+
+  it('refuses strangers and link viewers, but lets link viewers read the model', async () => {
+    await seedCard({ linkAccess: 'view' })
+    await assertFails(setDoc(doc(stranger(), `${MODEL}/chunks/0`), chunkDoc(STRANGER.uid)))
+    await seedModel()
+    await assertSucceeds(getDoc(doc(stranger(), MODEL)))
+    await assertSucceeds(getDoc(doc(stranger(), `${MODEL}/chunks/1`)))
+    await assertFails(updateDoc(doc(stranger(), MODEL), { onboarded: true, ...cardStamp(STRANGER.uid) }))
+  })
+
+  it('lets editors rename parts and recolour them, but never swap the file or its parts', async () => {
+    await seedCard()
+    await seedModel()
+    const db = editor()
+    const labels = { partLabels: ['Body', 'Front left wheel'], partColors: ['#22dcc0', ''], onboarded: true }
+    await assertSucceeds(updateDoc(doc(db, MODEL), { ...labels, ...cardStamp(EDITOR.uid) }))
+    await assertFails(updateDoc(doc(db, MODEL), { byteLength: 3000, ...cardStamp(EDITOR.uid) }))
+    await assertFails(updateDoc(doc(db, MODEL), { partIds: ['n0', 'n9'], ...cardStamp(EDITOR.uid) }))
+    await assertFails(updateDoc(doc(db, MODEL), { partLabels: ['Only one'], ...cardStamp(EDITOR.uid) }))
+    await assertFails(updateDoc(doc(db, MODEL), { partColors: ['red', ''], ...cardStamp(EDITOR.uid) }))
+  })
+
+  it('keeps the brain’s names under its own id, with no file', async () => {
+    await seedCard()
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/models/brain`), brainDoc()))
+    await assertFails(setDoc(doc(owner(), `${DECK}/models/other`), brainDoc()))
+    await assertFails(setDoc(doc(owner(), `${DECK}/models/brain2`), { ...brainDoc(), chunkCount: 1 }))
+  })
+
+  it('lets editors switch the deck to a model it holds, and back to the brain', async () => {
+    await seedCard()
+    await seedModel()
+    const db = editor()
+    await assertSucceeds(updateDoc(doc(db, DECK), { model: 'uploaded:m1', ...cardStamp(EDITOR.uid) }))
+    await assertSucceeds(updateDoc(doc(db, DECK), { model: 'builtin:brain', ...cardStamp(EDITOR.uid) }))
+    await assertFails(updateDoc(doc(db, DECK), { model: 'uploaded:missing', ...cardStamp(EDITOR.uid) }))
+    await assertFails(updateDoc(doc(stranger(), DECK), { model: 'uploaded:m1', ...cardStamp(STRANGER.uid) }))
   })
 })

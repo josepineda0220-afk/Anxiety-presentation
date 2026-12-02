@@ -12,6 +12,10 @@ import { createFirestoreTransport, type SavedVersion } from './firestoreTranspor
 import { boxToData, cardFromDoc, partKey, roleIn, sectionToData, snapshotToDeck, type DeckSnapshot } from './schema'
 import { useSession } from './session'
 import { useSyncStatus } from './syncStatus'
+import { useModel } from '../model/modelStore'
+
+/** Same chunk as this one; a function so the module graph stays one-way. */
+const loadModels = () => import('./models')
 
 let engine: SyncEngine | null = null
 let transport: ReturnType<typeof createFirestoreTransport> | null = null
@@ -217,6 +221,23 @@ export function openDeck(deckId: string): () => void {
     useDeck.getState().resetDeck()
   }
 
+  // The deck's model follows its card: another model named there loads in its place.
+  let followed: string | null = null
+  let stopModel: () => void = () => {}
+  const showModel = (model: string | null) => {
+    if (model === followed) return
+    stopModel()
+    followed = model
+    if (model) {
+      void loadModels().then(({ followModel }) => {
+        if (followed === model) stopModel = followModel(deckId, model)
+      })
+    } else {
+      stopModel = () => {}
+      useModel.getState().reset()
+    }
+  }
+
   let stopCard: () => void = () => {}
   const watchCard = () => {
     stopCard()
@@ -226,16 +247,19 @@ export function openDeck(deckId: string): () => void {
         if (snapshot.metadata.fromCache && !snapshot.exists()) return
         const card = snapshot.exists() ? cardFromDoc(deckId, snapshot.data()) : null
         if (!card) {
+          showModel(null)
           dropEngine()
           useSession.setState({ deckStatus: 'missing', card: null })
           return
         }
         useSession.setState({ deckStatus: 'ready', card, deckProblem: null })
+        showModel(card.model)
         startEngine()
         applyAccess()
       },
       (error) => {
         const code = (error as { code?: string }).code
+        showModel(null)
         dropEngine()
         useSession.setState({
           deckStatus: code === 'permission-denied' ? 'denied' : 'error',
@@ -265,6 +289,7 @@ export function openDeck(deckId: string): () => void {
   return () => {
     stopAuth()
     stopCard()
+    showModel(null)
     if (engine) void engine.flushNow()
     stopEngine?.()
     useSyncStatus.getState().setEngine(null)

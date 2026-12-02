@@ -48,7 +48,21 @@ which left small holes, dents and a hidden cavity. The affected patches of the l
 refilled with smooth, evenly triangulated surface, and the result was mirrored to the right hemisphere. The other
 nodes were not changed.
 
-A fresh build from the steps above brings those defects back, so repeat the repair after any rebuild.
+That repair left the refilled patch on each temporal pole smooth, with none of the folds of the cortex around it.
+On 2026-12-01 `tools/fold_temporal_pole.mjs` sculpted gyri and sulci back into it:
+
+```sh
+node tools/fold_temporal_pole.mjs [in.glb] [out.glb]   # both default to public/models/brain.glb
+```
+
+It finds the smooth patch on the left cortex (vertices that sit almost exactly on a smoothed copy of the
+surface), folds it along the temporal lobe's length with ridges, a few side branches and some noise, and fades
+the folds out toward the patch's edge so they meet the real ones without a seam. It recolours the patch's
+baked crown and crease shading (`COLOR_0`) to match its new shape, then mirrors it to the right cortex. Running it
+on the same input always gives the same file. Nothing outside the two patches changes.
+
+A fresh build from the steps above brings those defects back, so repeat the repair, then the fold, after any
+rebuild.
 
 ## Licence
 

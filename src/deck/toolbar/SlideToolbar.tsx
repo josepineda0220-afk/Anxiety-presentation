@@ -13,7 +13,9 @@ import { useDeck } from '../deckStore'
 import { goToSlide } from '../slides'
 import { noteToolbarPress } from '../TextBox'
 import { mirrorShift } from '../TextLayer'
+import { useModel } from '../../model/modelStore'
 import { Icon, rowMotion, useActiveSlide, type Option } from './parts'
+import { ToolMenu } from './ToolMenu'
 
 const BRAIN_SIDES: Option<BrainSide>[] = [
   { value: 'left', label: 'Left' },
@@ -39,10 +41,30 @@ const PARTICLES: (Option<ParticleStyle> & { hint: string })[] = [
   { value: 'sparkle', label: 'Sparkle', hint: 'the dots glitter and catch the light' },
 ]
 
-/** The middle row: the section's slides, and this slide's brain side, backdrop, cursor and dots. */
+/** Opens the deck's 3D model settings: which model, what its parts are called, and what each slide lights. */
+function ModelButton() {
+  const status = useModel((s) => s.status)
+  const onboarded = useModel((s) => s.record?.kind !== 'uploaded' || s.record.onboarded)
+  return (
+    <button
+      type="button"
+      className="tool-action"
+      title="3D model settings: import a model, name its parts, and choose what glows on each slide"
+      aria-haspopup="dialog"
+      onClick={() => useModel.getState().setPanel(onboarded ? 'settings' : 'onboarding')}
+    >
+      <Icon d="M8 1.8l5.4 3.1v6.2L8 14.2l-5.4-3.1V4.9z M2.6 4.9L8 8l5.4-3.1 M8 8v6.2" />
+      3D model
+      {(status === 'error' || !onboarded) && <span className="tool-dot" aria-label="needs attention" />}
+    </button>
+  )
+}
+
+/** The middle row: the section's slides, the 3D model, and this slide's model side, backdrop, cursor and dots. */
 export function SlideToolbar() {
   const { slide, sections, activeSection, currentSlide } = useActiveSlide()
   const deck = useDeck.getState()
+  const modelName = useModel((s) => (s.model.startsWith('uploaded:') ? 'model' : 'brain'))
 
   const look = activeSection && slideLook(activeSection, currentSlide)
   // "All slides" has nothing to do when every slide already looks like this one.
@@ -116,74 +138,49 @@ export function SlideToolbar() {
       {activeSection && currentSlide && look && (
         <>
           <span className="tool-sep" />
-          <div className="tool-group" role="radiogroup" aria-label="Brain side on this slide">
-            <span className="tool-label">Brain</span>
-            {BRAIN_SIDES.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={(currentSlide.side ?? DEFAULT_BRAIN_SIDE) === option.value}
-                title={`Put the brain on the ${option.label.toLowerCase()} of this slide; the text moves to the other side`}
-                onClick={() => setSide(currentSlide.id, option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <ModelButton />
+          <ToolMenu
+            label="Side"
+            description={`Where the ${modelName} sits on this slide`}
+            value={currentSlide.side ?? DEFAULT_BRAIN_SIDE}
+            options={BRAIN_SIDES.map((option) => ({
+              ...option,
+              hint: `Put the ${modelName} on the ${option.label.toLowerCase()}; the text moves to the other side`,
+            }))}
+            onChange={(side) => setSide(currentSlide.id, side)}
+          />
 
           <span className="tool-sep" />
-          <div className="tool-group" role="radiogroup" aria-label="Background on this slide">
-            <span className="tool-label">Backdrop</span>
-            {BACKDROPS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={look.backdrop === option.value}
-                className="tool-swatch"
-                aria-label={option.label}
-                title={`${option.label} background on this slide`}
-                onClick={() => deck.setSlideLook(currentSlide.id, { backdrop: option.value })}
-              >
-                <span className="swatch backdrop-swatch" data-backdrop={option.value} />
-              </button>
-            ))}
-          </div>
-
-          <span className="tool-sep" />
-          <div className="tool-group" role="radiogroup" aria-label="Cursor effect on this slide">
-            <span className="tool-label">Cursor</span>
-            {CURSOR_EFFECTS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={look.cursorEffect === option.value}
-                title={`On this slide, ${option.hint}`}
-                onClick={() => deck.setSlideLook(currentSlide.id, { cursorEffect: option.value })}
-              >
+          <ToolMenu
+            label="Backdrop"
+            description="Background on this slide"
+            value={look.backdrop}
+            options={BACKDROPS}
+            onChange={(backdrop) => deck.setSlideLook(currentSlide.id, { backdrop })}
+            renderValue={(option) => (
+              <span className="swatch backdrop-swatch" data-backdrop={option?.value} aria-hidden="true" />
+            )}
+            renderOption={(option) => (
+              <>
+                <span className="swatch backdrop-swatch" data-backdrop={option.value} aria-hidden="true" />
                 {option.label}
-              </button>
-            ))}
-          </div>
-
-          <span className="tool-sep" />
-          <div className="tool-group" role="radiogroup" aria-label="Dots on this slide">
-            <span className="tool-label">Dots</span>
-            {PARTICLES.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={look.particles === option.value}
-                title={`On this slide, ${option.hint}`}
-                onClick={() => deck.setSlideLook(currentSlide.id, { particles: option.value })}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+              </>
+            )}
+          />
+          <ToolMenu
+            label="Cursor"
+            description="Cursor effect on this slide"
+            value={look.cursorEffect}
+            options={CURSOR_EFFECTS.map((option) => ({ ...option, hint: `On this slide, ${option.hint}` }))}
+            onChange={(cursorEffect) => deck.setSlideLook(currentSlide.id, { cursorEffect })}
+          />
+          <ToolMenu
+            label="Dots"
+            description="Dots on this slide"
+            value={look.particles}
+            options={PARTICLES.map((option) => ({ ...option, hint: `On this slide, ${option.hint}` }))}
+            onChange={(particles) => deck.setSlideLook(currentSlide.id, { particles })}
+          />
 
           <span className="tool-sep" />
           <button

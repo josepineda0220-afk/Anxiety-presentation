@@ -123,13 +123,17 @@ service cloud.firestore {
         && (data.editedAt == request.time || (resource != null && data.editedAt == resource.data.editedAt));
     }
 
-    // Editors may rename a deck and mark it edited; everything else on the card is the owner's.
-    function isValidCardChange() {
+    // Editors may rename a deck, mark it edited and choose its model; everything else on the card is
+    // the owner's. A deck can only be switched to an imported model the deck already holds.
+    function isValidCardChange(deckId) {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
-      return changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editorEmails', 'linkAccess', 'trashed', 'editedAt'])
+      return changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editorEmails', 'linkAccess', 'trashed', 'editedAt', 'model'])
         && (isOwnerOf(resource.data)
           || (isEditorOf(resource.data) && !resource.data.trashed
-            && changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editedAt'])));
+            && changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editedAt', 'model'])))
+        && (!changed.hasAny(['model'])
+          || request.resource.data.model == 'builtin:brain'
+          || hasModel(deckId, request.resource.data.model.split(':')[1]));
     }
 
     // ---- The index document --------------------------------------------------------------------
@@ -267,6 +271,58 @@ service cloud.firestore {
         && data.deckJson.size() <= 900000;
     }
 
+    // ---- Models --------------------------------------------------------------------------------
+
+    function modelPath(deckId, modelId) {
+      return /databases/$(database)/documents/decks/$(deckId)/models/$(modelId);
+    }
+
+    function hasModel(deckId, modelId) {
+      return modelId != 'brain'
+        && exists(modelPath(deckId, modelId))
+        && get(modelPath(deckId, modelId)).data.deleted == false;
+    }
+
+    // A model's parts as parallel lists, one entry per part, checked in one pass each like slides.
+    // `brain` holds only the names and colours given to the built-in brain's parts; any other id is
+    // a model file imported into the deck, whose pieces are saved before it.
+    function isValidModel(modelId, data) {
+      let count = data.partIds.size();
+      return hasExactly(data,
+          ['schemaVersion', 'revision', 'updatedAt', 'updatedBy', 'kind', 'name', 'format', 'byteLength',
+            'chunkCount', 'partIds', 'partNodes', 'partLabels', 'partColors', 'onboarded', 'deleted'], [])
+        && isStamped(data)
+        && isId(modelId)
+        && (modelId == 'brain') == (data.kind == 'builtin')
+        && data.kind in ['builtin', 'uploaded']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.format in ['glb', 'gltf', '']
+        && data.byteLength is int && data.byteLength >= 0 && data.byteLength <= 26214400
+        && data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 30
+        && (data.kind == 'uploaded' || data.chunkCount == 0)
+        && isIdList(data.partIds, 300)
+        && isListOf(data.partNodes, count, '\n', count == 0 ? '' : '[^\n]{0,200}(\n[^\n]{0,200})*')
+        && isListOf(data.partLabels, count, '\n', count == 0 ? '' : '[^\n]{0,120}(\n[^\n]{0,120})*')
+        && isListOf(data.partColors, count, ',', count == 0 ? '' : '(#[0-9a-f]{6})?(,(#[0-9a-f]{6})?)*')
+        && data.onboarded is bool
+        && data.deleted is bool;
+    }
+
+    // An imported model's file and parts never change; only what people call the parts does.
+    function isValidModelChange() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'partLabels', 'partColors', 'onboarded', 'deleted'])
+        || resource.data.kind == 'builtin';
+    }
+
+    function isValidChunk(n, data) {
+      return hasExactly(data, ['schemaVersion', 'revision', 'updatedAt', 'updatedBy', 'data'], [])
+        && isStamped(data)
+        && n.matches('[0-9]{1,2}') && int(n) < 30
+        && data.data is bytes
+        && data.data.size() <= 921600;
+    }
+
     // ---- Paths ---------------------------------------------------------------------------------
 
     match /decks/{deckId} {
@@ -283,7 +339,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.trashed == false;
       allow update: if isValidCard(request.resource.data)
-        && isValidCardChange()
+        && isValidCardChange(deckId)
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.ownerEmail == resource.data.ownerEmail
         && request.resource.data.createdAt == resource.data.createdAt;
@@ -314,6 +370,27 @@ service cloud.firestore {
       match /versions/{seq} {
         allow get, list: if isMemberOf(get(cardPath(deckId)).data);
         allow create: if mayEditDeck(deckId) && isValidVersion(deckId, seq);
+      }
+
+      match /models/{modelId} {
+        allow get: if mayReadDeck(deckId);
+        // An imported model is saved after its file, so its last piece must already be there.
+        allow create: if mayEditDeck(deckId)
+          && isValidModel(modelId, request.resource.data)
+          && (request.resource.data.chunkCount == 0
+            || exists(/databases/$(database)/documents/decks/$(deckId)/models/$(modelId)/chunks/$(string(request.resource.data.chunkCount - 1))));
+        allow update: if mayEditDeck(deckId)
+          && isValidModel(modelId, request.resource.data)
+          && isValidModelChange();
+
+        // Pieces of the file: written once, before the model record names them, and never changed.
+        match /chunks/{n} {
+          allow get: if mayReadDeck(deckId);
+          allow create: if mayEditDeck(deckId)
+            && isId(modelId)
+            && !exists(modelPath(deckId, modelId))
+            && isValidChunk(n, request.resource.data);
+        }
       }
     }
   }

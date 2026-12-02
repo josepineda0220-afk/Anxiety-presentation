@@ -7,6 +7,8 @@
  *   decks/{deckId}/sections/{id}     one section and its slides
  *   decks/{deckId}/boxes/{id}        one text box
  *   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
+ *   decks/{deckId}/models/{modelId}  a model's parts: their names and glow colours
+ *   decks/{deckId}/models/{modelId}/chunks/{n}   an imported model's file, in pieces, never changed
  *
  * Each section and each box is its own document with its own revision, so edits to different parts
  * never collide. Removing a part writes it again with `deleted: true`, since nothing may be deleted.
@@ -48,6 +50,15 @@ export const LIMITS = {
   /** People besides the owner who may edit a deck. */
   editors: 20,
   emailLength: 254,
+  /** Parts one model can have. A model with more pieces is grouped into fewer, larger parts. */
+  modelParts: 300,
+  /** Characters in a part's name, and in the name of the node it came from. */
+  partLabelLength: 120,
+  partNodeLength: 200,
+  /** An imported model file, and the pieces it is stored in (a Firestore document holds 1 MiB). */
+  modelBytes: 25 * 1024 * 1024,
+  chunkBytes: 900 * 1024,
+  modelChunks: 30,
 } as const
 
 /** How often the app saves a version while people edit. The rules allow one every 4 minutes or more. */
@@ -80,7 +91,106 @@ export interface DeckCard {
 }
 
 /** The card fields people may change. */
-export type CardChange = Partial<Pick<DeckCard, 'title' | 'editorEmails' | 'linkAccess' | 'trashed'>>
+export type CardChange = Partial<Pick<DeckCard, 'title' | 'editorEmails' | 'linkAccess' | 'trashed' | 'model'>>
+
+// ---- Models -------------------------------------------------------------------------------------
+
+/** The settings record of the built-in brain, which holds only the names and colours given to its parts. */
+export const BRAIN_RECORD_ID = 'brain'
+
+/** One part of a model, as its settings keep it. */
+export interface ModelPartInfo {
+  /** For an imported model, `n` and the index of the node it came from; for the brain, the region id. */
+  id: string
+  /** The node's name in the file, for an imported model. */
+  node: string
+  /** The name people gave it. Empty until they do. */
+  label: string
+  /** Glow colour, #rrggbb, or empty for the model's own. */
+  color: string
+}
+
+/** A model a deck can show, and what people have called its parts. */
+export interface ModelRecord {
+  id: string
+  kind: 'uploaded' | 'builtin'
+  /** The imported file's name. */
+  name: string
+  format: 'glb' | 'gltf' | ''
+  byteLength: number
+  /** Pieces the file is stored in; 0 for the brain's record. */
+  chunkCount: number
+  parts: ModelPartInfo[]
+  /** Whether someone has confirmed the parts' names since it was imported. */
+  onboarded: boolean
+}
+
+/** An id nobody can guess, for a deck or an imported model, since anyone with a shared deck's link can open it. */
+export function newId(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+  const bytes = crypto.getRandomValues(new Uint8Array(20))
+  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join('')
+}
+
+/** The model a deck card names, as a model record id: `uploaded:abc` is abc, and the brain has its own. */
+export function modelRecordId(model: string): string {
+  return model.startsWith('uploaded:') ? model.slice('uploaded:'.length) : BRAIN_RECORD_ID
+}
+
+const COLOR_PATTERN = /^#[0-9a-f]{6}$/
+const oneLine = (value: unknown, max: number) =>
+  typeof value === 'string' ? value.replace(/[\n\r]+/g, ' ').slice(0, max) : ''
+
+/** A model record as it is stored: its parts as parallel lists, which the rules can check in one pass. */
+export function modelRecordToDoc(record: Omit<ModelRecord, 'id'>): Record<string, unknown> {
+  const parts = record.parts.slice(0, LIMITS.modelParts)
+  return {
+    kind: record.kind,
+    name: oneLine(record.name, LIMITS.titleLength) || 'Model',
+    format: record.format,
+    byteLength: Math.max(0, Math.round(record.byteLength)),
+    chunkCount: record.chunkCount,
+    partIds: parts.map((p) => p.id),
+    partNodes: parts.map((p) => oneLine(p.node, LIMITS.partNodeLength)),
+    partLabels: parts.map((p) => oneLine(p.label, LIMITS.partLabelLength).trim()),
+    partColors: parts.map((p) => (COLOR_PATTERN.test(p.color) ? p.color : '')),
+    onboarded: record.onboarded,
+    deleted: false,
+  }
+}
+
+/** Reads a stored model record, or null if it is removed or not a model record. */
+export function modelRecordFromDoc(id: string, raw: unknown): ModelRecord | null {
+  if (!isRecord(raw) || raw.deleted === true) return null
+  if (raw.kind !== 'uploaded' && raw.kind !== 'builtin') return null
+  const ids = Array.isArray(raw.partIds) ? (raw.partIds as unknown[]) : []
+  const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : [])
+  const [nodes, labels, colors] = [list(raw.partNodes), list(raw.partLabels), list(raw.partColors)]
+  const seen = new Set<string>()
+  const parts: ModelPartInfo[] = []
+  ids.forEach((partId, i) => {
+    if (typeof partId !== 'string' || !ID_PATTERN.test(partId) || seen.has(partId)) return
+    seen.add(partId)
+    const color = typeof colors[i] === 'string' && COLOR_PATTERN.test(colors[i] as string) ? (colors[i] as string) : ''
+    parts.push({
+      id: partId,
+      node: oneLine(nodes[i], LIMITS.partNodeLength),
+      label: oneLine(labels[i], LIMITS.partLabelLength),
+      color,
+    })
+  })
+  const count = Number(raw.chunkCount)
+  return {
+    id,
+    kind: raw.kind,
+    name: oneLine(raw.name, LIMITS.titleLength),
+    format: raw.format === 'glb' || raw.format === 'gltf' ? raw.format : '',
+    byteLength: Number.isFinite(raw.byteLength) ? (raw.byteLength as number) : 0,
+    chunkCount: Number.isInteger(count) && count >= 0 && count <= LIMITS.modelChunks ? count : 0,
+    parts: parts.slice(0, LIMITS.modelParts),
+    onboarded: raw.onboarded === true,
+  }
+}
 
 const EMAIL_PATTERN = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/
 

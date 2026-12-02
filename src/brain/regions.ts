@@ -153,6 +153,3 @@ export const IDLE_FOCUS: Focus = { parts: [], paths: [] }
 
 export const isRegionId = (id: string): id is RegionId => Object.hasOwn(REGIONS, id)
 export const isCircuitId = (id: string): id is CircuitId => Object.hasOwn(CIRCUITS, id)
-
-/** True when the focus lights nothing this model knows, so the whole model shows. */
-export const isIdle = (focus: Focus) => !focus.parts.some(isRegionId) && !focus.paths.some(isCircuitId)

@@ -11,11 +11,15 @@ import { layoutViewport, unitPx } from '../viewport'
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max))
 
 interface Gesture {
+  /** The finger or mouse that started it. A second finger is ignored, so the box doesn't jump between them. */
+  pointerId: number
   /** The handle being dragged. Left out, the whole box is moving. */
   handle?: ResizeHandle
   pointerX: number
   pointerY: number
   rect: DOMRect
+  /** When the press started, in the event's milliseconds. */
+  time: number
   moved: boolean
   /** Whether the box was already selected before this press. */
   wasSelected: boolean
@@ -23,6 +27,11 @@ interface Gesture {
 
 /** A finger may wander this far, in pixels, and still count as a tap rather than a drag. */
 const TAP_SLOP = { mouse: 3, touch: 10 }
+/**
+ * A finger resting on a box longer than this, in milliseconds, was about to drag it, not tapping it:
+ * letting go without moving leaves it selected instead of opening the keyboard.
+ */
+const TAP_MS = 500
 
 /**
  * Starts typing in a box, from inside the tap or click that asked for it. The box renders as
@@ -177,15 +186,18 @@ export function TextBoxView({ box }: { box: TextBox }) {
     const handle = target.dataset.handle as ResizeHandle | undefined
     // Inside text that is being edited, a press just places the caret.
     if (editing && !handle) return
+    if (gesture.current) return
     // Keeps the caret in the text while the box changes size.
     if (handle) event.preventDefault()
     const wasSelected = useDeck.getState().selectedId === box.id
     useDeck.getState().select(box.id)
     gesture.current = {
+      pointerId: event.pointerId,
       handle,
       pointerX: event.clientX,
       pointerY: event.clientY,
       rect: boxRef.current!.getBoundingClientRect(),
+      time: event.timeStamp,
       moved: false,
       wasSelected,
     }
@@ -194,7 +206,7 @@ export function TextBoxView({ box }: { box: TextBox }) {
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const g = gesture.current
-    if (!g) return
+    if (!g || g.pointerId !== event.pointerId) return
     const dx = event.clientX - g.pointerX
     const dy = event.clientY - g.pointerY
     if (!g.moved && Math.hypot(dx, dy) < (event.pointerType === 'mouse' ? TAP_SLOP.mouse : TAP_SLOP.touch)) return
@@ -212,6 +224,7 @@ export function TextBoxView({ box }: { box: TextBox }) {
 
   const endGesture = (event: PointerEvent<HTMLDivElement>, save: boolean) => {
     const g = gesture.current
+    if (g && g.pointerId !== event.pointerId) return
     const changes = liveRef.current
     gesture.current = null
     setLive(null)
@@ -224,7 +237,7 @@ export function TextBoxView({ box }: { box: TextBox }) {
       if (handleTaps.current.tap({ x: event.clientX, y: event.clientY, time: event.timeStamp })) {
         useDeck.getState().updateBox(box.id, fitSize(g.handle))
       }
-    } else if (g.wasSelected) {
+    } else if (g.wasSelected && event.timeStamp - g.time < TAP_MS) {
       caretAt.current = { x: event.clientX, y: event.clientY }
       beginEditing(box.id)
     }

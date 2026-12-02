@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 import { SAMPLE_BOXES, SAMPLE_SECTIONS } from '../test/fixtures'
 import { DeckFileError, MAX_FILE_BYTES, decodeDeckFile, deckFileName, encodeDeckFile } from './deckFile'
-import { DEFAULT_MODEL, LIMITS, deckToSnapshot } from './schema'
+import { DEFAULT_MODEL, LIMITS, deckToSnapshot, type ModelRecord } from './schema'
 
 const sampleDeck = () => deckToSnapshot(SAMPLE_SECTIONS, SAMPLE_BOXES)
 const json = (value: unknown) => strToU8(JSON.stringify(value))
@@ -123,6 +123,65 @@ describe('deck files', () => {
 
   it('refuses a file too big to be a deck before reading it', () => {
     expectRefused(new Uint8Array(MAX_FILE_BYTES + 1), /too big/)
+  })
+})
+
+describe('deck files with a model', () => {
+  const record: ModelRecord = {
+    id: 'm1',
+    kind: 'uploaded',
+    name: 'rover.glb',
+    format: 'glb',
+    byteLength: 6,
+    chunkCount: 1,
+    parts: [
+      { id: 'n0', node: 'Body', label: 'Chassis', color: '#22dcc0' },
+      { id: 'n3', node: 'Wheel_FL', label: '', color: '' },
+    ],
+    onboarded: true,
+  }
+  const modelBytes = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0])
+
+  it('carries an imported model, its parts and their names', () => {
+    const deck = sampleDeck()
+    const bytes = encodeDeckFile(
+      { title: 'Rover', model: 'uploaded:m1', deck, modelRecord: record, modelBytes },
+      'Decks',
+    )
+    expect(Object.keys(unzipSync(bytes)).sort()).toEqual(['deck.json', 'model.bin', 'model.json'])
+    const read = decodeDeckFile(bytes)
+    expect(read.model).toBe('uploaded:m1')
+    expect(read.modelRecord).toEqual(record)
+    expect([...read.modelBytes!]).toEqual([...modelBytes])
+  })
+
+  it('opens with the brain when the model file is missing or cut short', () => {
+    const deck = sampleDeck()
+    const noFile = encodeDeckFile({ title: 'Rover', model: 'uploaded:m1', deck, modelRecord: record }, 'Decks')
+    expect(decodeDeckFile(noFile)).toEqual({ title: 'Rover', model: DEFAULT_MODEL, deck })
+    const short = encodeDeckFile(
+      { title: 'Rover', model: 'uploaded:m1', deck, modelRecord: record, modelBytes: modelBytes.slice(0, 3) },
+      'Decks',
+    )
+    expect(decodeDeckFile(short).model).toBe(DEFAULT_MODEL)
+  })
+
+  it('keeps the names given to the brain’s parts', () => {
+    const brain: ModelRecord = {
+      ...record,
+      id: 'brain',
+      kind: 'builtin',
+      name: 'Brain',
+      format: '',
+      byteLength: 0,
+      chunkCount: 0,
+      parts: [{ id: 'amygdala', node: 'amygdala', label: 'Alarm', color: '' }],
+    }
+    const bytes = encodeDeckFile(
+      { title: 'Talk', model: DEFAULT_MODEL, deck: sampleDeck(), modelRecord: brain },
+      'Decks',
+    )
+    expect(decodeDeckFile(bytes).modelRecord).toEqual(brain)
   })
 })
 

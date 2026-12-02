@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { IDLE_FOCUS } from '../brain/regions'
+import { IDLE_FOCUS, type Focus } from '../brain/regions'
 import {
   DEFAULT_BRAIN_SIDE,
   DEFAULT_CURSOR_EFFECT,
@@ -18,7 +18,7 @@ import {
 } from '../data/sections'
 import { useStage } from '../stage/focusStore'
 import { isSyncReady } from '../sync/syncStatus'
-import { sameData, type PartData, type PartKind } from '../sync/schema'
+import { LIMITS, sameData, type PartData, type PartKind } from '../sync/schema'
 import {
   charFormats,
   editFormats,
@@ -129,6 +129,11 @@ interface DeckState {
    * (a fraction of the screen width) to clear it.
    */
   setSlideSide: (slideId: string, side: BrainSide, textShift?: number) => void
+  /**
+   * Sets which of the model's parts and paths a slide lights. Its own camera view, if it has one,
+   * stays. At most LIMITS.partsPerSlide parts and LIMITS.pathsPerSlide paths are kept.
+   */
+  setSlideFocus: (slideId: string, focus: { parts: string[]; paths: string[] }) => void
   /** Renames a section title. */
   renameSection: (sectionId: string, title: string) => void
   /** Appends a new section with starter template boxes and switches to it. */
@@ -525,6 +530,25 @@ export const useDeck = create<DeckState>()(
           }))
           if (s.slide === slideId) useStage.getState().setSide(side)
           return { sections, boxes }
+        }),
+
+      setSlideFocus: (slideId, focus) =>
+        set((s) => {
+          const section = findSectionForSlide(s.sections, slideId)
+          const slide = section?.slides.find((sl) => sl.id === slideId)
+          if (!section || !slide) return {}
+          const next: Focus = {
+            parts: [...new Set(focus.parts)].slice(0, LIMITS.partsPerSlide),
+            paths: [...new Set(focus.paths)].slice(0, LIMITS.pathsPerSlide),
+          }
+          if (slide.focus.pose) next.pose = slide.focus.pose
+          if (sameData(next, slide.focus)) return {}
+          const updated: SlideSpec = { ...slide, focus: next }
+          const sections = s.sections.map((sec) =>
+            sec === section ? { ...sec, slides: sec.slides.map((sl) => (sl === slide ? updated : sl)) } : sec,
+          )
+          if (s.slide === slideId) useStage.getState().setFocus(next)
+          return { sections }
         }),
 
       renameSection: (sectionId, title) =>

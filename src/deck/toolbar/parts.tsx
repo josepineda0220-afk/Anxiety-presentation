@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useSyncLabel, useSyncStatus, type SyncStatus } from '../../sync/syncStatus'
 import { useDeck } from '../deckStore'
@@ -129,47 +128,6 @@ export function SyncBadge() {
 export interface Option<T extends string> {
   value: T
   label: string
-}
-
-interface ChoiceProps<T extends string> {
-  label: string
-  /** Undefined when none of the options is on. */
-  value: T | undefined
-  options: Option<T>[]
-  onChange: (value: T) => void
-  children: (option: Option<T>) => ReactNode
-  swatches?: boolean
-  hint?: (option: Option<T>) => string
-}
-
-/** A row of buttons where exactly one is on. */
-export function Choice<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-  children,
-  swatches,
-  hint,
-}: ChoiceProps<T>) {
-  return (
-    <div className="tool-group" role="radiogroup" aria-label={label}>
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={option.value === value}
-          aria-label={swatches ? option.label : undefined}
-          title={swatches ? `${option.label} text` : hint?.(option)}
-          className={swatches ? 'tool-swatch' : undefined}
-          onClick={() => onChange(option.value)}
-        >
-          {children(option)}
-        </button>
-      ))}
-    </div>
-  )
 }
 
 /** Shared motion for each row as the tools appear and go. */

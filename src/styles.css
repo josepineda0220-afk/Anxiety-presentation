@@ -9,6 +9,15 @@
   box-sizing: border-box;
 }
 
+html {
+  /* iPhone Safari enlarges some text in landscape on its own, so sizes in the tools came out
+     uneven. Text is drawn at exactly the size given, as on iPad and the desktop. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  /* No grey flash over whatever a finger taps; buttons show their own pressed state. */
+  -webkit-tap-highlight-color: transparent;
+}
+
 html,
 body,
 #root {
@@ -29,6 +38,12 @@ body,
    changes slide rather than panning it. */
 body {
   touch-action: pan-y pinch-zoom;
+}
+
+/* A drag on the stage never bounces the whole page or pulls it down to reload. */
+html,
+body {
+  overscroll-behavior: none;
 }
 
 /* While the viewer is turning the brain, drags and pinches go to it and not to the page. */
