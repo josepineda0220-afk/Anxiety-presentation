@@ -2,11 +2,9 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { IDLE_FOCUS } from '../brain/regions'
 import {
-  ALL_SEED_BOXES,
   DEFAULT_BRAIN_SIDE,
   DEFAULT_CURSOR_EFFECT,
   DEFAULT_PARTICLE_STYLE,
-  SEED_SECTIONS,
   makeTemplateSlideBoxes,
   sectionLook,
   slideLook,
@@ -19,8 +17,6 @@ import {
   type SlideSpec,
 } from '../data/sections'
 import { useStage } from '../stage/focusStore'
-import { isEditingConfigured } from '../sync/config'
-import type { SignInResult } from '../sync/firebase'
 import { isSyncReady } from '../sync/syncStatus'
 import { sameData, type PartData, type PartKind } from '../sync/schema'
 import {
@@ -71,12 +67,12 @@ export const STARTER_TEXT: Record<TextStyle, string> = {
 }
 
 interface DeckState {
+  /** The slide on screen, or '' while no deck is open. */
   slide: string
   sections: Section[]
   inputMode: boolean
-  /** Signed in to the shared editor account on this tab. */
-  unlocked: boolean
-  promptingPassword: boolean
+  /** The signed-in person owns this deck or edits it with the owner. */
+  canEdit: boolean
   selectedId: string | null
   editingId: string | null
   /** The caret or selection in the box being typed in. */
@@ -86,14 +82,12 @@ interface DeckState {
   format: TextFormat
   setSlide: (slide: string) => void
   setInputMode: (on: boolean) => void
-  /** Opens Input Mode if already unlocked, or opens the password gate modal. */
+  /** Opens Input mode, once the deck has loaded, for someone who may edit it. */
   requestInputMode: () => void
-  cancelPasswordPrompt: () => void
-  /** Signs in to the shared editor account. Input mode opens once the cloud deck has loaded. */
-  unlockWithPassword: (password: string) => Promise<SignInResult>
-  /** Follows the sign-in state, which can also change in another way (a reload, or the session ending). */
-  setUnlocked: (unlocked: boolean) => void
-  lockInputMode: () => void
+  /** Follows whether the signed-in person may edit the open deck. Losing that leaves Input mode. */
+  setCanEdit: (canEdit: boolean) => void
+  /** Empties the deck, while another one loads or when none is open. */
+  resetDeck: () => void
   /** Someone else's change to one section or text box. Null removes it. */
   applyRemotePart: (kind: PartKind, id: string, data: PartData | null) => void
   /** The whole deck, as loaded or restored from the cloud. */
@@ -276,15 +270,14 @@ function forgetMissing(state: DeckState, boxes: TextBox[]): Partial<DeckState> {
 export const useDeck = create<DeckState>()(
   persist(
     (set, get) => ({
-      slide: SEED_SECTIONS[0].slides[0].id,
-      sections: SEED_SECTIONS,
+      slide: '',
+      sections: [],
       inputMode: false,
-      unlocked: false,
-      promptingPassword: false,
+      canEdit: false,
       selectedId: null,
       editingId: null,
       textCursor: null,
-      boxes: ALL_SEED_BOXES,
+      boxes: [],
       format: { style: 'body', color: 'white', look: 'clear' },
 
       setSlide: (slide) => set((s) => (s.slide === slide ? {} : { ...finishEditing(s), slide, selectedId: null })),
@@ -292,39 +285,32 @@ export const useDeck = create<DeckState>()(
       setInputMode: (on) =>
         set((s) => (on ? { inputMode: true } : { ...finishEditing(s), inputMode: false, selectedId: null })),
 
-      // Signed in and loaded: straight into input mode. Otherwise the gate asks for the password, or
-      // waits for the cloud deck, so nothing is typed into a deck that is about to be replaced.
-      requestInputMode: () =>
-        set((s) =>
-          s.unlocked && isSyncReady() ? { inputMode: true, promptingPassword: false } : { promptingPassword: true },
-        ),
+      // Only once the cloud deck has loaded, so nothing is typed into a deck that is about to be replaced.
+      requestInputMode: () => set((s) => (s.canEdit && isSyncReady() && !s.inputMode ? { inputMode: true } : {})),
 
-      cancelPasswordPrompt: () => set({ promptingPassword: false }),
-
-      unlockWithPassword: async (password) => {
-        if (!isEditingConfigured()) return 'unavailable'
-        const { signIn } = await import('../sync/cloudSync')
-        const result = await signIn(password)
-        if (result === 'ok') set({ unlocked: true })
-        return result
-      },
-
-      setUnlocked: (unlocked) =>
+      setCanEdit: (canEdit) =>
         set((s) => {
-          if (unlocked === s.unlocked) return {}
-          if (unlocked) return { unlocked }
-          return { ...finishEditing(s), unlocked, inputMode: false, selectedId: null }
+          if (canEdit === s.canEdit) return {}
+          if (canEdit) return { canEdit }
+          return { ...finishEditing(s), canEdit, inputMode: false, selectedId: null }
         }),
 
-      lockInputMode: () => {
-        set((s) => ({
-          ...finishEditing(s),
-          unlocked: false,
-          promptingPassword: false,
+      resetDeck: () => {
+        set({
+          slide: '',
+          sections: [],
+          boxes: [],
           inputMode: false,
+          canEdit: false,
           selectedId: null,
-        }))
-        if (isEditingConfigured()) void import('../sync/cloudSync').then((m) => m.signOut())
+          editingId: null,
+          textCursor: null,
+        })
+        // The stage goes back to the whole model on the default look.
+        useStage.getState().setFocus(IDLE_FOCUS)
+        useStage.getState().setSide(DEFAULT_BRAIN_SIDE)
+        useStage.getState().setExplore(false)
+        showLookOnStage(sectionLook({ backdrop: 'blue' }))
       },
 
       applyRemotePart: (kind, id, data) =>
@@ -705,8 +691,8 @@ export const useDeck = create<DeckState>()(
         }),
     }),
     {
-      name: 'anxiety-presentation:deck',
-      version: 4,
+      name: 'deck:format',
+      version: 5,
       storage: createJSONStorage(() => localStorage),
       // The deck itself lives in the cloud, so a browser only keeps its own choice of format for new
       // boxes. Sections and boxes saved by earlier versions are dropped: the cloud copy replaces them.

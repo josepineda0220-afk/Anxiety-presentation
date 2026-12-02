@@ -1,4 +1,7 @@
-/** Every brain structure the app can point at. Node names match public/models/brain.glb. */
+/**
+ * The built-in brain model: the parts (structures) a slide can light up and the paths (loops through
+ * parts) it can trace. Node names match public/models/brain.glb.
+ */
 
 export type RegionId =
   'amygdala' | 'hippocampus' | 'caudate' | 'putamen' | 'pallidum' | 'thalamus' | 'dlpfc' | 'ofc' | 'acc' | 'insula'
@@ -14,9 +17,15 @@ export interface CameraPose {
   distance?: number
 }
 
+/**
+ * What a slide shows on the model. Ids are the model's: for the built-in brain, a RegionId or a
+ * CircuitId. Ids the model does not know are ignored, so a deck made for another model still opens.
+ */
 export interface Focus {
-  regions: RegionId[]
-  circuits: CircuitId[]
+  /** Parts of the model the slide lights up. */
+  parts: string[]
+  /** Paths (loops through parts) the slide traces. */
+  paths: string[]
   pose?: CameraPose
 }
 
@@ -28,11 +37,11 @@ export interface Region {
   view: CameraPose
 }
 
-const FEAR = '#ff6a2b'
-const WORRY = '#3fb6ff'
-const NEUTRAL = '#e8b65f'
+const ORANGE = '#ff6a2b'
+const SKY = '#3fb6ff'
+const GOLD = '#e8b65f'
 
-/** Each stop of the worry loop gets its own shade so the path can be followed by eye. */
+/** Each stop of a loop gets its own shade so the path can be followed by eye. */
 const LOOP = {
   cortex: '#39c6ff',
   caudate: '#2f8dff',
@@ -48,14 +57,14 @@ export const REGIONS: Record<RegionId, Region> = {
     id: 'amygdala',
     label: 'Amygdala',
     nodes: bilateral('amygdala'),
-    color: FEAR,
+    color: ORANGE,
     view: { yaw: 0, pitch: -0.1 },
   },
   hippocampus: {
     id: 'hippocampus',
     label: 'Hippocampus',
     nodes: bilateral('hippocampus'),
-    color: NEUTRAL,
+    color: GOLD,
     view: { yaw: -0.7, pitch: -0.12 },
   },
   caudate: {
@@ -97,17 +106,17 @@ export const REGIONS: Record<RegionId, Region> = {
     id: 'ofc',
     label: 'Orbitofrontal cortex',
     nodes: bilateral('ofc'),
-    color: NEUTRAL,
+    color: GOLD,
     view: { yaw: -0.25, pitch: -0.5 },
   },
   acc: {
     id: 'acc',
     label: 'Anterior cingulate cortex',
     nodes: bilateral('acc'),
-    color: NEUTRAL,
+    color: GOLD,
     view: { yaw: -0.9, pitch: 0.15 },
   },
-  insula: { id: 'insula', label: 'Insula', nodes: bilateral('insula'), color: NEUTRAL, view: { yaw: -1.25, pitch: 0 } },
+  insula: { id: 'insula', label: 'Insula', nodes: bilateral('insula'), color: GOLD, view: { yaw: -1.25, pitch: 0 } },
 }
 
 export interface Circuit {
@@ -127,7 +136,7 @@ export const CIRCUITS: Record<CircuitId, Circuit> = {
     label: 'CSTC loop',
     stops: ['dlpfc', 'caudate', 'putamen', 'pallidum', 'thalamus'],
     side: 'r',
-    color: WORRY,
+    color: SKY,
     // Seen through the near hemisphere, so every stop of the loop is visible at once.
     view: { yaw: -0.95, pitch: 0.32 },
   },
@@ -140,6 +149,10 @@ export const SHELL_NODES = ['cortex_l', 'cortex_r', 'cerebellum', 'brainstem']
 const PATCH_REGIONS: RegionId[] = ['dlpfc', 'ofc', 'acc', 'insula']
 export const isPatchNode = (node: string) => PATCH_REGIONS.some((id) => node.startsWith(`${id}_`))
 
-export const IDLE_FOCUS: Focus = { regions: [], circuits: [] }
+export const IDLE_FOCUS: Focus = { parts: [], paths: [] }
 
-export const isIdle = (focus: Focus) => focus.regions.length === 0 && focus.circuits.length === 0
+export const isRegionId = (id: string): id is RegionId => Object.hasOwn(REGIONS, id)
+export const isCircuitId = (id: string): id is CircuitId => Object.hasOwn(CIRCUITS, id)
+
+/** True when the focus lights nothing this model knows, so the whole model shows. */
+export const isIdle = (focus: Focus) => !focus.parts.some(isRegionId) && !focus.paths.some(isCircuitId)

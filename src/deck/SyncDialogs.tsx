@@ -4,7 +4,7 @@ import type { SavedVersion } from '../sync/firestoreTransport'
 import type { BoxData, SectionData } from '../sync/schema'
 import { useConflicts } from '../sync/syncStatus'
 import { charFormats, segmentsOf } from './format'
-import { Dialog } from './PasswordGate'
+import { Dialog } from './Dialog'
 
 const cloud = () => import('../sync/cloudSync')
 

@@ -69,8 +69,8 @@ export interface SyncTransport {
    */
   reorderSections(order: string[]): Promise<number>
   saveSnapshot(seq: number, snapshot: DeckSnapshot, deckRevision: number): Promise<void>
-  /** Writes every part and the index lists together, or none of them. */
-  writeDeck(writes: PartWrite[], lists: { sectionOrder: string[]; boxIds: string[] }, create: boolean): Promise<void>
+  /** Writes every part, then the index lists. */
+  writeDeck(writes: PartWrite[], lists: { sectionOrder: string[]; boxIds: string[] }): Promise<void>
 }
 
 /** The deck on this device. */
@@ -98,7 +98,7 @@ export interface Conflict {
 export type ConflictChoice = 'theirs' | 'mine' | 'merge'
 
 export interface EngineState {
-  /** 'missing' means there is no deck in the cloud yet. */
+  /** 'missing' means the deck has no index: it was never finished, or is not there at all. */
   phase: 'connecting' | 'missing' | 'ready'
   saving: boolean
   conflicts: Conflict[]
@@ -159,7 +159,6 @@ export class SyncEngine {
   private index: DeckIndex | null | undefined = undefined
   private ready = false
   private writable = false
-  private creating = false
   private restoring = false
   private flushHandle: unknown = null
   private firstTouchAt: number | null = null
@@ -211,11 +210,10 @@ export class SyncEngine {
     this.parts.clear()
   }
 
-  /** Whether this device is signed in as the editor and may save. */
+  /** Whether the person on this device may edit the deck, so it saves. */
   setWritable(writable: boolean) {
     this.writable = writable
     if (writable) {
-      this.createDeckIfMissing()
       this.scheduleFlush(0)
       this.flushOrder()
     }
@@ -233,7 +231,6 @@ export class SyncEngine {
       this.indexInFlight ||
       this.hasPendingIndex() ||
       this.restoring ||
-      this.creating ||
       (this.wantedOrder !== null && this.wantedOrder.revision === null)
     let held = 0
     let problem = this.problem
@@ -263,7 +260,6 @@ export class SyncEngine {
     // A readable index means whatever kept the deck from loading has passed.
     this.problem = null
     if (index === null) {
-      this.createDeckIfMissing()
       this.emit()
       return
     }
@@ -748,11 +744,10 @@ export class SyncEngine {
       for (let attempt = 0; ; attempt++) {
         const writes = await this.restoreWrites(snapshot)
         try {
-          await this.transport.writeDeck(
-            writes,
-            { sectionOrder: snapshot.sectionOrder, boxIds: Object.keys(snapshot.boxes) },
-            false,
-          )
+          await this.transport.writeDeck(writes, {
+            sectionOrder: snapshot.sectionOrder,
+            boxIds: Object.keys(snapshot.boxes),
+          })
         } catch (error) {
           // Someone saved a part in the meantime. Look again and retry with the new revisions.
           if (attempt < 2 && error instanceof SyncError && error.reason === 'refused') {
@@ -822,46 +817,6 @@ export class SyncEngine {
       }
       check()
     })
-  }
-
-  // ---- Starting a deck ------------------------------------------------------------------------
-
-  /** With no deck in the cloud yet, the first editor to sign in saves the one on screen. */
-  private createDeckIfMissing() {
-    if (this.index !== null || !this.writable || this.creating) return
-    const { sectionOrder, boxIds } = this.deck.ids()
-    const writes: PartWrite[] = [
-      ...sectionOrder.map((id) => ({
-        kind: 'section' as const,
-        id,
-        data: this.deck.read('section', id),
-        previous: null,
-        revision: 1,
-      })),
-      ...boxIds.map((id) => ({
-        kind: 'box' as const,
-        id,
-        data: this.deck.read('box', id),
-        previous: null,
-        revision: 1,
-      })),
-    ].filter((write) => write.data !== null)
-    this.creating = true
-    this.emit()
-    this.transport
-      .writeDeck(writes, { sectionOrder, boxIds: writes.filter((w) => w.kind === 'box').map((w) => w.id) }, true)
-      .catch((error: unknown) => {
-        // Someone else created it first; the index watcher brings theirs in.
-        if (!(error instanceof SyncError && error.reason === 'refused')) {
-          this.setProblem(
-            `Couldn't create the deck in the cloud: ${error instanceof Error ? error.message : String(error)}`,
-          )
-        }
-      })
-      .finally(() => {
-        this.creating = false
-        this.emit()
-      })
   }
 
   // ---- State ----------------------------------------------------------------------------------

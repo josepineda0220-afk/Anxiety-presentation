@@ -5,13 +5,13 @@ import type { Conflict, EngineState } from './engine'
 export type SyncStatus = 'local' | 'connecting' | 'saved' | 'saving' | 'conflict' | 'offline' | 'error'
 
 interface SyncState {
-  /** False when this build has no Firebase settings, so the deck is view-only. */
+  /** False when this build has no Firebase settings, so nothing can be opened or saved. */
   configured: boolean
   online: boolean
   engine: EngineState | null
   setConfigured: (configured: boolean) => void
   setOnline: (online: boolean) => void
-  setEngine: (engine: EngineState) => void
+  setEngine: (engine: EngineState | null) => void
 }
 
 export const useSyncStatus = create<SyncState>((set) => ({

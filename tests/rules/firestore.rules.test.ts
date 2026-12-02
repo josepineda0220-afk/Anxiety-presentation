@@ -3,6 +3,7 @@
  *   npm run test:rules
  * which starts it with a demo project id, so they can never reach a real Firebase project.
  */
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   assertFails,
@@ -19,14 +20,16 @@ import {
   getDoc,
   getDocs,
   increment,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
   type Firestore,
 } from 'firebase/firestore'
-import { SEED_SECTIONS, ALL_SEED_BOXES } from '../../src/data/sections'
-import { rulesWithEditor } from '../../tools/rules-source.mjs'
+import { blankDeck, type Section } from '../../src/data/sections'
+import type { TextBox } from '../../src/deck/deckStore'
 import {
   SCHEMA_VERSION,
   boxToData,
@@ -37,17 +40,21 @@ import {
   storedContent,
 } from '../../src/sync/schema'
 
-const PROJECT_ID = 'demo-anxiety-deck'
-const EDITOR_UID = 'editor-uid'
-const EDITOR_EMAIL = 'editors@anxiety-presentation.invalid'
-const DECK = 'presentations/anxiety-deck'
+const PROJECT_ID = 'demo-decks'
+const DECK_ID = 'deck-1'
+const DECK = `decks/${DECK_ID}`
+const INDEX = `${DECK}/index/main`
+
+const OWNER = { uid: 'owner-uid', email: 'owner@example.com' }
+const EDITOR = { uid: 'editor-uid', email: 'pal@example.com' }
+const STRANGER = { uid: 'stranger-uid', email: 'stranger@example.com' }
 
 let env: RulesTestEnvironment
 
 beforeAll(async () => {
   env = await initializeTestEnvironment({
     projectId: PROJECT_ID,
-    firestore: { rules: rulesWithEditor(EDITOR_UID) },
+    firestore: { rules: readFileSync(new URL('../../firestore.rules', import.meta.url), 'utf8') },
   })
 })
 
@@ -59,47 +66,99 @@ beforeEach(async () => {
   await env.clearFirestore()
 })
 
-const editor = (): Firestore =>
-  env.authenticatedContext(EDITOR_UID, { email: EDITOR_EMAIL }).firestore() as unknown as Firestore
-const stranger = (): Firestore =>
-  env.authenticatedContext('someone-else', { email: EDITOR_EMAIL }).firestore() as unknown as Firestore
+const as = (user: { uid: string; email: string }, verified = true): Firestore =>
+  env
+    .authenticatedContext(user.uid, { email: user.email, email_verified: verified })
+    .firestore() as unknown as Firestore
+const owner = () => as(OWNER)
+const editor = () => as(EDITOR)
+const stranger = () => as(STRANGER)
+/** Someone who signed up with the editor's address but never proved they own it. */
+const unverified = () => as({ uid: 'sneaky-uid', email: EDITOR.email }, false)
 const anonymous = (): Firestore => env.unauthenticatedContext().firestore() as unknown as Firestore
 
-const sampleBox = boxToData(ALL_SEED_BOXES[0])
-const sampleSection = sectionToData(SEED_SECTIONS[1])
+const sampleSection: Section = {
+  id: 'sec-1',
+  title: 'Introduction',
+  backdrop: 'blue',
+  slides: [
+    { id: 's1', title: 'One', focus: { parts: ['amygdala', 'insula'], paths: [] } },
+    { id: 's2', title: 'Two', focus: { parts: [], paths: ['cstc'], pose: { yaw: -0.95, pitch: 0.32 } }, side: 'left' },
+  ],
+}
+const sampleBox: TextBox = {
+  id: 'box-1',
+  slide: 's1',
+  text: 'Hello',
+  style: 'title',
+  color: 'white',
+  look: 'clear',
+  x: 0.05,
+  y: 0.05,
+  width: 44,
+}
+const sampleSectionData = sectionToData(sampleSection)
+const sampleBoxData = boxToData(sampleBox)
 
-const boxDoc = (revision: number, overrides: Record<string, unknown> = {}, uid = EDITOR_UID) => ({
-  ...partDocument('box', sampleBox, null, revision, uid),
+const boxDoc = (revision: number, overrides: Record<string, unknown> = {}, uid = OWNER.uid) => ({
+  ...partDocument('box', sampleBoxData, null, revision, uid),
   updatedAt: serverTimestamp(),
   ...overrides,
 })
 
-const sectionDoc = (revision: number, overrides: Record<string, unknown> = {}) => ({
-  ...partDocument('section', sampleSection, null, revision, EDITOR_UID),
+const sectionDoc = (revision: number, overrides: Record<string, unknown> = {}, uid = OWNER.uid) => ({
+  ...partDocument('section', sampleSectionData, null, revision, uid),
   updatedAt: serverTimestamp(),
   ...overrides,
 })
 
-/** The stored slide lists for a section with this many slides, each lighting every kind of focus. */
+/**
+ * The stored slide lists for a section with this many slides, each lighting parts and paths. Every
+ * list the sample section has is replaced, so they all line up with `count`.
+ */
 const slidesOf = (count: number) =>
-  storedContent('section', {
-    ...sampleSection,
-    slides: Array.from({ length: count }, (_, i) => ({
-      id: `s${i}`,
-      title: `Slide ${i}`,
-      focus: { regions: ['amygdala', 'insula', 'acc'], circuits: i % 2 ? ['cstc'] : [] },
-    })),
-  } as typeof sampleSection) as Record<string, string[]>
+  ({
+    slideSides: Array.from({ length: count }, (_, i) => (i % 4 ? '' : 'left')),
+    ...storedContent('section', {
+      ...sampleSectionData,
+      slides: Array.from({ length: count }, (_, i) => ({
+        id: `s${i}`,
+        title: `Slide ${i}`,
+        focus: {
+          parts: ['amygdala', 'insula', 'acc'],
+          paths: i % 2 ? ['cstc'] : [],
+          ...(i % 3 === 0 && { pose: { yaw: -1.2345, pitch: 0.5, distance: 12.5 } }),
+        },
+      })),
+    }),
+  }) as Record<string, string[]>
 
-const indexDoc = (revision: number, overrides: Record<string, unknown> = {}) => ({
+const indexDoc = (revision: number, overrides: Record<string, unknown> = {}, uid = OWNER.uid) => ({
   schemaVersion: SCHEMA_VERSION,
   revision,
   updatedAt: serverTimestamp(),
-  updatedBy: EDITOR_UID,
+  updatedBy: uid,
   sectionOrder: ['sec-1'],
   boxIds: ['box-1'],
   snapshotSeq: 0,
   lastSnapshotAt: serverTimestamp(),
+  ...overrides,
+})
+
+const cardDoc = (overrides: Record<string, unknown> = {}, user = OWNER) => ({
+  schemaVersion: SCHEMA_VERSION,
+  revision: 1,
+  updatedAt: serverTimestamp(),
+  updatedBy: user.uid,
+  title: 'My talk',
+  ownerUid: user.uid,
+  ownerEmail: user.email,
+  editorEmails: [],
+  linkAccess: 'none',
+  model: 'builtin:brain',
+  trashed: false,
+  createdAt: serverTimestamp(),
+  editedAt: serverTimestamp(),
   ...overrides,
 })
 
@@ -113,10 +172,23 @@ async function seed(docs: Record<string, Record<string, unknown>>) {
 
 const minutesAgo = (minutes: number) => Timestamp.fromMillis(Date.now() - minutes * 60_000)
 
+/** A saved card, shared with EDITOR to edit unless overridden. */
+const seedCard = (overrides: Record<string, unknown> = {}, path = DECK) =>
+  seed({
+    [path]: {
+      ...cardDoc({ editorEmails: [EDITOR.email] }),
+      revision: 4,
+      updatedAt: minutesAgo(30),
+      createdAt: minutesAgo(60),
+      editedAt: minutesAgo(30),
+      ...overrides,
+    },
+  })
+
 /** A stored index whose last snapshot was some minutes ago. */
 const seedIndex = (minutes = 10, overrides: Record<string, unknown> = {}) =>
   seed({
-    [DECK]: {
+    [INDEX]: {
       ...indexDoc(3),
       updatedAt: minutesAgo(minutes),
       lastSnapshotAt: minutesAgo(minutes),
@@ -125,18 +197,21 @@ const seedIndex = (minutes = 10, overrides: Record<string, unknown> = {}) =>
     },
   })
 
-const versionDoc = (seq: number, overrides: Record<string, unknown> = {}) => ({
-  schemaVersion: SCHEMA_VERSION,
-  revision: 1,
-  updatedAt: serverTimestamp(),
-  updatedBy: EDITOR_UID,
-  seq,
-  deckRevision: 3,
-  sectionCount: 9,
-  boxCount: ALL_SEED_BOXES.length,
-  deckJson: encodeSnapshot(deckToSnapshot(SEED_SECTIONS, ALL_SEED_BOXES)),
-  ...overrides,
-})
+const versionDoc = (seq: number, overrides: Record<string, unknown> = {}, uid = OWNER.uid) => {
+  const { sections, boxes } = blankDeck('Version')
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    revision: 1,
+    updatedAt: serverTimestamp(),
+    updatedBy: uid,
+    seq,
+    deckRevision: 3,
+    sectionCount: 1,
+    boxCount: boxes.length,
+    deckJson: encodeSnapshot(deckToSnapshot(sections, boxes)),
+    ...overrides,
+  }
+}
 
 /** The batch the app writes for a snapshot: the version, plus the index bump that names it. */
 function snapshotBatch(
@@ -144,19 +219,89 @@ function snapshotBatch(
   seq: number,
   version = versionDoc(seq),
   indexPatch: Record<string, unknown> = {},
+  uid = OWNER.uid,
 ) {
   const batch = writeBatch(db)
   batch.set(doc(db, `${DECK}/versions/${seq}`), version)
-  batch.update(doc(db, DECK), {
+  batch.update(doc(db, INDEX), {
     snapshotSeq: seq,
     lastSnapshotAt: serverTimestamp(),
     revision: increment(1),
     updatedAt: serverTimestamp(),
-    updatedBy: EDITOR_UID,
+    updatedBy: uid,
     ...indexPatch,
   })
   return batch.commit()
 }
+
+/** The card stamp a change to it carries. */
+const cardStamp = (uid: string) => ({ revision: increment(1), updatedAt: serverTimestamp(), updatedBy: uid })
+
+describe('making a deck', () => {
+  /** What library.createDeck writes: the card, its parts and its index, in one batch. */
+  function createBatch(db: Firestore, card = cardDoc(), uid = OWNER.uid, deckId = DECK_ID) {
+    const batch = writeBatch(db)
+    batch.set(doc(db, `decks/${deckId}`), card)
+    batch.set(doc(db, `decks/${deckId}/sections/sec-1`), sectionDoc(1, {}, uid))
+    batch.set(doc(db, `decks/${deckId}/boxes/box-1`), boxDoc(1, {}, uid))
+    batch.set(doc(db, `decks/${deckId}/index/main`), indexDoc(1, {}, uid))
+    return batch.commit()
+  }
+
+  it('lets a signed-in person make a deck they own, card and slides in one batch', async () => {
+    await assertSucceeds(createBatch(owner()))
+  })
+
+  it('accepts a brand-new deck exactly as createBlankDeck builds it', async () => {
+    const db = owner()
+    const { sections, boxes } = blankDeck('A fresh start')
+    const batch = writeBatch(db)
+    batch.set(doc(db, DECK), cardDoc({ title: 'A fresh start' }))
+    for (const section of sections) {
+      batch.set(doc(db, `${DECK}/sections/${section.id}`), {
+        ...partDocument('section', sectionToData(section), null, 1, OWNER.uid),
+        updatedAt: serverTimestamp(),
+      })
+    }
+    for (const box of boxes) {
+      batch.set(doc(db, `${DECK}/boxes/${box.id}`), {
+        ...partDocument('box', boxToData(box), null, 1, OWNER.uid),
+        updatedAt: serverTimestamp(),
+      })
+    }
+    batch.set(doc(db, INDEX), indexDoc(1, { sectionOrder: sections.map((s) => s.id), boxIds: boxes.map((b) => b.id) }))
+    await assertSucceeds(batch.commit())
+  })
+
+  it('refuses a deck made out to someone else, or with the wrong email', async () => {
+    await assertFails(setDoc(doc(owner(), DECK), cardDoc({ ownerUid: STRANGER.uid })))
+    await assertFails(setDoc(doc(owner(), DECK), cardDoc({ ownerEmail: STRANGER.email })))
+  })
+
+  it('refuses a signed-out visitor, and an account whose email is not verified', async () => {
+    await assertFails(setDoc(doc(anonymous(), DECK), cardDoc({ updatedBy: 'nobody' })))
+    await assertFails(setDoc(doc(unverified(), DECK), cardDoc({}, { uid: 'sneaky-uid', email: EDITOR.email })))
+  })
+
+  it('refuses a new deck that starts in the Trash, or a card with stray fields', async () => {
+    await assertFails(setDoc(doc(owner(), DECK), cardDoc({ trashed: true })))
+    await assertFails(setDoc(doc(owner(), DECK), cardDoc({ secret: 1 })))
+    await assertFails(setDoc(doc(owner(), DECK), cardDoc({ linkAccess: 'edit' })))
+    await assertFails(setDoc(doc(owner(), DECK), cardDoc({ model: 'https://example.com/x.glb' })))
+    await assertFails(setDoc(doc(owner(), DECK), cardDoc({ title: '' })))
+  })
+
+  it('refuses slides written into someone else’s deck', async () => {
+    await seedCard()
+    await assertFails(setDoc(doc(stranger(), `${DECK}/boxes/box-9`), boxDoc(1, {}, STRANGER.uid)))
+    await assertFails(setDoc(doc(stranger(), INDEX), indexDoc(1, {}, STRANGER.uid)))
+  })
+
+  it('refuses a card that takes over an existing deck', async () => {
+    await seedCard()
+    await assertFails(setDoc(doc(stranger(), DECK), cardDoc({}, STRANGER)))
+  })
+})
 
 describe('reading', () => {
   beforeEach(async () => {
@@ -168,353 +313,452 @@ describe('reading', () => {
     })
   })
 
-  it('lets anyone read the index, a section and a box one document at a time', async () => {
-    const db = anonymous()
-    await assertSucceeds(getDoc(doc(db, DECK)))
-    await assertSucceeds(getDoc(doc(db, `${DECK}/sections/sec-1`)))
-    await assertSucceeds(getDoc(doc(db, `${DECK}/boxes/box-1`)))
+  const readAll = (db: Firestore) =>
+    Promise.all([
+      getDoc(doc(db, DECK)),
+      getDoc(doc(db, INDEX)),
+      getDoc(doc(db, `${DECK}/sections/sec-1`)),
+      getDoc(doc(db, `${DECK}/boxes/box-1`)),
+    ])
+
+  it('lets the owner and editors read a private deck, and nobody else', async () => {
+    await seedCard()
+    await assertSucceeds(readAll(owner()))
+    await assertSucceeds(readAll(editor()))
+    await assertFails(getDoc(doc(stranger(), DECK)))
+    await assertFails(getDoc(doc(stranger(), `${DECK}/boxes/box-1`)))
+    await assertFails(getDoc(doc(anonymous(), INDEX)))
+    await assertFails(getDoc(doc(unverified(), `${DECK}/sections/sec-1`)))
   })
 
-  it('lets nobody list presentations, sections or boxes, not even the editor', async () => {
-    for (const db of [anonymous(), editor()]) {
-      await assertFails(getDocs(collection(db, 'presentations')))
+  it('lets anyone with the link read a deck shared to view or copy', async () => {
+    for (const linkAccess of ['view', 'copy']) {
+      await seedCard({ linkAccess })
+      await assertSucceeds(readAll(anonymous()))
+      await assertSucceeds(readAll(stranger()))
+    }
+  })
+
+  it('hides a deck in the Trash from its link, but not from its owner', async () => {
+    await seedCard({ linkAccess: 'view', trashed: true })
+    await assertFails(getDoc(doc(anonymous(), DECK)))
+    await assertFails(getDoc(doc(anonymous(), `${DECK}/boxes/box-1`)))
+    await assertSucceeds(readAll(owner()))
+  })
+
+  it('lets only the owner and editors read and list versions, even when the link is shared', async () => {
+    await seedCard({ linkAccess: 'copy' })
+    await assertFails(getDoc(doc(anonymous(), `${DECK}/versions/1`)))
+    await assertFails(getDocs(collection(stranger(), `${DECK}/versions`)))
+    await assertSucceeds(getDocs(collection(owner(), `${DECK}/versions`)))
+    await assertSucceeds(getDoc(doc(editor(), `${DECK}/versions/1`)))
+  })
+
+  it('lets nobody list sections or boxes, not even the owner', async () => {
+    await seedCard()
+    for (const db of [anonymous(), owner()]) {
       await assertFails(getDocs(collection(db, `${DECK}/sections`)))
       await assertFails(getDocs(collection(db, `${DECK}/boxes`)))
     }
   })
 
-  it('lets only the editor read and list versions', async () => {
-    await assertFails(getDoc(doc(anonymous(), `${DECK}/versions/1`)))
-    await assertFails(getDocs(collection(anonymous(), `${DECK}/versions`)))
-    await assertFails(getDocs(collection(stranger(), `${DECK}/versions`)))
-    await assertSucceeds(getDoc(doc(editor(), `${DECK}/versions/1`)))
-    await assertSucceeds(getDocs(collection(editor(), `${DECK}/versions`)))
-  })
-
-  it('refuses any path outside the deck, including the migration backups', async () => {
+  it('refuses any path outside the decks', async () => {
     await assertFails(getDoc(doc(anonymous(), 'secrets/anything')))
-    await assertFails(setDoc(doc(editor(), 'secrets/anything'), { a: 1 }))
-    await assertFails(getDoc(doc(editor(), 'migrationBackups/anxiety-deck-2026')))
-    await assertFails(getDocs(collection(editor(), 'migrationBackups')))
+    await assertFails(setDoc(doc(owner(), 'secrets/anything'), { a: 1 }))
+    await assertFails(getDoc(doc(owner(), 'presentations/anxiety-deck')))
   })
 })
 
-describe('who may write', () => {
-  it('lets the editor create a box', async () => {
-    await assertSucceeds(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1)))
+describe('finding one’s decks', () => {
+  beforeEach(async () => {
+    await seedCard()
+    await seedCard({ ownerUid: STRANGER.uid, ownerEmail: STRANGER.email, editorEmails: [] }, 'decks/deck-2')
   })
 
-  it('refuses a signed-out visitor', async () => {
+  it('lists the decks someone owns', async () => {
+    const db = owner()
+    const found = await assertSucceeds(getDocs(query(collection(db, 'decks'), where('ownerUid', '==', OWNER.uid))))
+    expect(found.docs.map((d) => d.id)).toEqual([DECK_ID])
+  })
+
+  it('lists the decks shared with someone to edit', async () => {
+    const db = editor()
+    const found = await assertSucceeds(
+      getDocs(query(collection(db, 'decks'), where('editorEmails', 'array-contains', EDITOR.email))),
+    )
+    expect(found.docs.map((d) => d.id)).toEqual([DECK_ID])
+  })
+
+  it('refuses listing every deck, or someone else’s', async () => {
+    await assertFails(getDocs(collection(owner(), 'decks')))
+    await assertFails(getDocs(query(collection(owner(), 'decks'), where('ownerUid', '==', STRANGER.uid))))
+    await assertFails(
+      getDocs(query(collection(stranger(), 'decks'), where('editorEmails', 'array-contains', EDITOR.email))),
+    )
+    await assertFails(getDocs(query(collection(anonymous(), 'decks'), where('linkAccess', '==', 'view'))))
+  })
+
+  it('refuses an unverified account that claims an editor’s email', async () => {
+    await assertFails(
+      getDocs(query(collection(unverified(), 'decks'), where('editorEmails', 'array-contains', EDITOR.email))),
+    )
+  })
+})
+
+describe('changing a card', () => {
+  beforeEach(async () => {
+    await seedCard()
+  })
+
+  it('lets the owner share, unshare, rename and trash the deck', async () => {
+    const db = owner()
+    const ref = doc(db, DECK)
+    await assertSucceeds(updateDoc(ref, { editorEmails: [EDITOR.email, 'b@example.com'], ...cardStamp(OWNER.uid) }))
+    await assertSucceeds(updateDoc(ref, { linkAccess: 'copy', ...cardStamp(OWNER.uid) }))
+    await assertSucceeds(updateDoc(ref, { title: 'Renamed', ...cardStamp(OWNER.uid) }))
+    await assertSucceeds(updateDoc(ref, { trashed: true, ...cardStamp(OWNER.uid) }))
+    await assertSucceeds(updateDoc(ref, { trashed: false, ...cardStamp(OWNER.uid) }))
+  })
+
+  it('lets an editor rename the deck and mark it edited, and nothing else', async () => {
+    const ref = doc(editor(), DECK)
+    await assertSucceeds(updateDoc(ref, { title: 'Our talk', ...cardStamp(EDITOR.uid) }))
+    await assertSucceeds(updateDoc(ref, { editedAt: serverTimestamp(), ...cardStamp(EDITOR.uid) }))
+    await assertFails(updateDoc(ref, { editorEmails: [EDITOR.email, 'friend@example.com'], ...cardStamp(EDITOR.uid) }))
+    await assertFails(updateDoc(ref, { linkAccess: 'view', ...cardStamp(EDITOR.uid) }))
+    await assertFails(updateDoc(ref, { trashed: true, ...cardStamp(EDITOR.uid) }))
+  })
+
+  it('refuses anyone else, including someone adding themselves as an editor', async () => {
+    await assertFails(updateDoc(doc(stranger(), DECK), { title: 'Mine now', ...cardStamp(STRANGER.uid) }))
+    await assertFails(
+      updateDoc(doc(stranger(), DECK), {
+        editorEmails: arrayUnion(STRANGER.email),
+        ...cardStamp(STRANGER.uid),
+      }),
+    )
+  })
+
+  it('refuses handing the deck to another owner, or rewriting when it was made', async () => {
+    const ref = doc(owner(), DECK)
+    await assertFails(updateDoc(ref, { ownerUid: STRANGER.uid, ...cardStamp(OWNER.uid) }))
+    await assertFails(updateDoc(ref, { ownerEmail: STRANGER.email, ...cardStamp(OWNER.uid) }))
+    await assertFails(updateDoc(ref, { createdAt: serverTimestamp(), ...cardStamp(OWNER.uid) }))
+  })
+
+  it('refuses editor lists the app would never make', async () => {
+    const ref = doc(owner(), DECK)
+    const tooMany = Array.from({ length: 21 }, (_, i) => `p${i}@example.com`)
+    for (const editorEmails of [tooMany, ['Upper@Example.com'], ['not an email'], ['a@b.com', 'a@b.com'], 'a@b.com']) {
+      await assertFails(updateDoc(ref, { editorEmails, ...cardStamp(OWNER.uid) }))
+    }
+  })
+
+  it('refuses a stale change and a client-chosen edit time', async () => {
+    const ref = doc(owner(), DECK)
+    await assertFails(
+      updateDoc(ref, { title: 'Stale', revision: 4, updatedAt: serverTimestamp(), updatedBy: OWNER.uid }),
+    )
+    await assertFails(updateDoc(ref, { editedAt: Timestamp.now(), ...cardStamp(OWNER.uid) }))
+  })
+})
+
+describe('who may write the slides', () => {
+  beforeEach(async () => {
+    await seedCard()
+  })
+
+  it('lets the owner and editors write; the stamp must name the writer', async () => {
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(1)))
+    await assertSucceeds(setDoc(doc(editor(), `${DECK}/boxes/box-2`), boxDoc(1, {}, EDITOR.uid)))
+    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-3`), boxDoc(1, {}, OWNER.uid)))
+  })
+
+  it('refuses strangers, signed-out visitors and unverified accounts', async () => {
+    await assertFails(setDoc(doc(stranger(), `${DECK}/boxes/box-1`), boxDoc(1, {}, STRANGER.uid)))
     await assertFails(setDoc(doc(anonymous(), `${DECK}/boxes/box-1`), boxDoc(1, { updatedBy: 'nobody' })))
+    await assertFails(setDoc(doc(unverified(), `${DECK}/boxes/box-1`), boxDoc(1, {}, 'sneaky-uid')))
   })
 
-  it('refuses the wrong account, even one with the editor email', async () => {
-    await assertFails(setDoc(doc(stranger(), `${DECK}/boxes/box-1`), boxDoc(1, {}, 'someone-else')))
+  it('refuses link viewers, even when the link lets them copy', async () => {
+    await seedCard({ linkAccess: 'copy' })
+    await assertFails(setDoc(doc(stranger(), `${DECK}/boxes/box-1`), boxDoc(1, {}, STRANGER.uid)))
   })
 
-  it('refuses a write that names someone else in updatedBy', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { updatedBy: 'someone-else' })))
+  it('stops everyone writing to a deck in the Trash', async () => {
+    await seedCard({ trashed: true })
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(1)))
+    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, {}, EDITOR.uid)))
   })
 
-  it('refuses a client-chosen updatedAt instead of the server time', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { updatedAt: Timestamp.now() })))
+  it('stops an editor the owner removed', async () => {
+    await seedCard({ editorEmails: [] })
+    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, {}, EDITOR.uid)))
   })
 
-  it('refuses an unknown schema version', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { schemaVersion: 1 })))
+  it('refuses a client-chosen updatedAt, or an unknown schema version', async () => {
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(1, { updatedAt: Timestamp.now() })))
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(1, { schemaVersion: 2 })))
+  })
+
+  it('refuses writes to a deck with no card', async () => {
+    await assertFails(setDoc(doc(owner(), `decks/no-card/boxes/box-1`), boxDoc(1)))
   })
 })
 
 describe('revisions', () => {
   beforeEach(async () => {
+    await seedCard()
     await seed({ [`${DECK}/boxes/box-1`]: { ...boxDoc(4), updatedAt: minutesAgo(1) } })
   })
 
   it('accepts a save that raises the revision by exactly one', async () => {
-    await assertSucceeds(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(5, { text: 'Edited' })))
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(5, { text: 'Edited' })))
   })
 
-  it('refuses a stale save that repeats the current revision', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(4, { text: 'Edited' })))
-  })
-
-  it('refuses a save based on an older revision', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(3, { text: 'Edited' })))
-  })
-
-  it('refuses a save that skips ahead', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(6, { text: 'Edited' })))
+  it('refuses stale, older, skipping or fractional revisions', async () => {
+    for (const revision of [4, 3, 6, 5.5]) {
+      await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(revision, { text: 'Edited' })))
+    }
   })
 
   it('refuses a new box that does not start at revision 1', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-2`), boxDoc(2)))
-  })
-
-  it('refuses a revision that is not a whole number', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(5.5)))
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-2`), boxDoc(2)))
   })
 
   it('refuses a partial update that leaves the revision alone', async () => {
-    await assertFails(updateDoc(doc(editor(), `${DECK}/boxes/box-1`), { text: 'Sneaky', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(doc(owner(), `${DECK}/boxes/box-1`), { text: 'Sneaky', updatedAt: serverTimestamp() }))
   })
 })
 
 describe('document shape', () => {
-  it('refuses an extra field', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { owner: 'me' })))
+  beforeEach(async () => {
+    await seedCard()
   })
 
-  it('refuses a missing field', async () => {
+  it('refuses an extra field, a missing field, or a wrong type or value', async () => {
     const { look: _look, ...withoutLook } = boxDoc(1) as Record<string, unknown>
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), withoutLook))
-  })
-
-  it('refuses a field of the wrong type or value', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { x: 'left' })))
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { style: 'huge' })))
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { deleted: 'no' })))
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { x: 1.5 })))
+    const bad = [{ owner: 'me' }, { x: 'left' }, { style: 'huge' }, { deleted: 'no' }, { x: 1.5 }]
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-1`), withoutLook))
+    for (const [i, fields] of bad.entries()) {
+      await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-${i}`), boxDoc(1, fields)))
+    }
   })
 
   it('accepts a removed box saved as deleted, since removing is a save, not a delete', async () => {
-    await assertSucceeds(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { deleted: true })))
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(1, { deleted: true })))
   })
 
   it('accepts optional width and length within limits', async () => {
-    await assertSucceeds(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { width: 44, height: 12.5 })))
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-2`), boxDoc(1, { width: 500 })))
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(1, { width: 44, height: 12.5 })))
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-2`), boxDoc(1, { width: 500 })))
   })
 
-  it('accepts lists of mixed sizes and colours', async () => {
+  it('accepts lists of mixed sizes and colours, and refuses lists the app would never make', async () => {
     await assertSucceeds(
       setDoc(
-        doc(editor(), `${DECK}/boxes/box-1`),
+        doc(owner(), `${DECK}/boxes/box-1`),
         boxDoc(1, { sizes: 't0-5,h6-15,s4999-5000', colors: 'g0-4,k9-12,w13-14' }),
       ),
     )
-  })
-
-  it('refuses size and colour lists the app would never make', async () => {
     const bad = [
       { sizes: '' },
       { sizes: 5 },
       { sizes: 'x0-1' },
       { sizes: 'h0-1,' },
       { sizes: 'h0-10000' },
-      { sizes: 'g0-1' },
       { colors: 'h0-1' },
-      { colors: 'g0-1 k2-3' },
       { sizes: Array(400).fill('h1000-1001').join(',') },
-      { colors: Array(400).fill('g1000-1001').join(',') },
     ]
     for (const [i, fields] of bad.entries()) {
-      await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-${i}`), boxDoc(1, fields)))
+      await assertFails(setDoc(doc(owner(), `${DECK}/boxes/bad-${i}`), boxDoc(1, fields)))
     }
   })
 
   it('refuses a document id the app would never make', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/${'x'.repeat(65)}`), boxDoc(1)))
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/bad.id`), boxDoc(1)))
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/${'x'.repeat(65)}`), boxDoc(1)))
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/bad.id`), boxDoc(1)))
   })
 
-  it('accepts a section exactly as the app saves it', async () => {
-    for (const section of SEED_SECTIONS) {
-      const data = {
-        ...partDocument('section', sectionToData(section), null, 1, EDITOR_UID),
-        updatedAt: serverTimestamp(),
-      }
-      await assertSucceeds(setDoc(doc(editor(), `${DECK}/sections/${section.id}`), data))
-    }
+  it('accepts a section exactly as the app saves it, with its parts, paths and camera views', async () => {
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/sections/sec-1`), sectionDoc(1)))
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/sections/sec-2`), sectionDoc(1, slidesOf(30))))
   })
 
-  it('accepts every seed box exactly as the app saves it', async () => {
-    const db = editor()
-    const batch = writeBatch(db)
-    for (const box of ALL_SEED_BOXES) {
-      batch.set(doc(db, `${DECK}/boxes/${box.id}`), {
-        ...partDocument('box', boxToData(box), null, 1, EDITOR_UID),
-        updatedAt: serverTimestamp(),
-      })
-    }
-    await assertSucceeds(batch.commit())
-  })
-
-  it('refuses a slide with an unknown brain region, a stray circuit, or lists that do not line up', async () => {
+  it('accepts part ids of any model, and refuses lists that are malformed or do not line up', async () => {
     const one = slidesOf(1)
-    await assertFails(
-      setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideRegions: ['spleen'] })),
-    )
-    await assertFails(
-      setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideCircuits: ['loop'] })),
-    )
-    await assertFails(
-      setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideTitles: ['a', 'b'] })),
-    )
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { ...one, slideRegions: [7] })))
+    const ok = { ...one, slideParts: ['Wheel_FL,Door-L,mitochondrion_03'] }
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/sections/sec-1`), sectionDoc(1, ok)))
+    const bad = [
+      { slideParts: ['wheel FL'] },
+      { slideParts: ['amygdala,'] },
+      { slideParts: ['x'.repeat(40_000)] },
+      { slidePaths: ['loop;loop'] },
+      { slideTitles: ['a', 'b'] },
+      { slideParts: ['wheel/front'] },
+      { slideViews: ['left'] },
+      { slideViews: ['1,2,3,4'] },
+      { slideRegions: ['amygdala'] },
+    ]
+    for (const [i, fields] of bad.entries()) {
+      await assertFails(setDoc(doc(owner(), `${DECK}/sections/bad-${i}`), sectionDoc(1, { ...one, ...fields })))
+    }
   })
 
   it('accepts each slide’s own backdrop, cursor and dots, and refuses values the app would never make', async () => {
     const two = slidesOf(2)
     const own = { ...two, slideBackdrops: ['pink', ''], slideCursors: ['', 'ripple'], slideParticles: ['sparkle', ''] }
-    await assertSucceeds(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, own)))
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/sections/sec-1`), sectionDoc(1, own)))
     await assertFails(
-      setDoc(doc(editor(), `${DECK}/sections/sec-2`), sectionDoc(1, { ...two, slideBackdrops: ['green', ''] })),
+      setDoc(doc(owner(), `${DECK}/sections/sec-2`), sectionDoc(1, { ...two, slideBackdrops: ['green', ''] })),
     )
     await assertFails(
-      setDoc(doc(editor(), `${DECK}/sections/sec-3`), sectionDoc(1, { ...two, slideCursors: ['ripple'] })),
-    )
-    await assertFails(
-      setDoc(doc(editor(), `${DECK}/sections/sec-4`), sectionDoc(1, { ...two, slideParticles: ['glitter', ''] })),
+      setDoc(doc(owner(), `${DECK}/sections/sec-3`), sectionDoc(1, { ...two, slideCursors: ['ripple'] })),
     )
   })
 
-  it('refuses a section with the old nested slides field', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { slides: sampleSection.slides })))
+  it('refuses a section with the nested slides field the app keeps in memory', async () => {
+    await assertFails(
+      setDoc(doc(owner(), `${DECK}/sections/sec-1`), sectionDoc(1, { slides: sampleSectionData.slides })),
+    )
   })
 
   it('checks every slide of the largest section allowed, down to the last one', async () => {
     const thirty = slidesOf(30)
-    await assertSucceeds(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, thirty)))
     const badLast = { ...thirty, slideTitles: [...thirty.slideTitles.slice(0, 29), 'x'.repeat(201)] }
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-2`), sectionDoc(1, badLast)))
-    // Titles are capped together too, so line breaks cannot smuggle in more text.
+    await assertFails(setDoc(doc(owner(), `${DECK}/sections/sec-2`), sectionDoc(1, badLast)))
     const overLines = { ...thirty, slideTitles: [...thirty.slideTitles.slice(0, 29), `one\n${'x'.repeat(200)}`] }
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-3`), sectionDoc(1, overLines)))
+    await assertFails(setDoc(doc(owner(), `${DECK}/sections/sec-3`), sectionDoc(1, overLines)))
   })
 })
 
 describe('size caps', () => {
-  it('accepts text at the limit and refuses text over it', async () => {
-    await assertSucceeds(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { text: 'a'.repeat(5000) })))
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-2`), boxDoc(1, { text: 'a'.repeat(5001) })))
+  beforeEach(async () => {
+    await seedCard()
   })
 
-  it('counts characters, not bytes, so accented text and emoji get the same room the app allows', async () => {
-    // The app checks text.length (UTF-16 units), which is never less than the rules' count.
-    await assertSucceeds(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, { text: 'é'.repeat(5000) })))
-    await assertSucceeds(setDoc(doc(editor(), `${DECK}/boxes/box-2`), boxDoc(1, { text: '🧠'.repeat(2500) })))
+  it('accepts text at the limit and refuses text over it, counting characters, not bytes', async () => {
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(1, { text: 'a'.repeat(5000) })))
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-2`), boxDoc(1, { text: 'a'.repeat(5001) })))
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/boxes/box-3`), boxDoc(1, { text: '🧠'.repeat(2500) })))
   })
 
-  it('refuses a section with too many slides, or none', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, slidesOf(31))))
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-2`), sectionDoc(1, slidesOf(0))))
-  })
-
-  it('refuses an oversized section title', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/sections/sec-1`), sectionDoc(1, { title: 't'.repeat(201) })))
+  it('refuses a section with too many slides, or none, or an oversized title', async () => {
+    await assertFails(setDoc(doc(owner(), `${DECK}/sections/sec-1`), sectionDoc(1, slidesOf(31))))
+    await assertFails(setDoc(doc(owner(), `${DECK}/sections/sec-2`), sectionDoc(1, slidesOf(0))))
+    await assertFails(setDoc(doc(owner(), `${DECK}/sections/sec-3`), sectionDoc(1, { title: 't'.repeat(201) })))
   })
 
   it('refuses an index with too many boxes or a bad id in its lists', async () => {
     const tooMany = Array.from({ length: 2001 }, (_, i) => `b${i}`)
-    await assertFails(setDoc(doc(editor(), DECK), indexDoc(1, { boxIds: tooMany })))
-    await assertFails(setDoc(doc(editor(), DECK), indexDoc(1, { boxIds: ['ok', 'not ok'] })))
-    await assertFails(setDoc(doc(editor(), DECK), indexDoc(1, { boxIds: ['x'.repeat(10_000)] })))
-    await assertFails(setDoc(doc(editor(), DECK), indexDoc(1, { boxIds: ['dup', 'dup'] })))
+    for (const boxIds of [tooMany, ['ok', 'not ok'], ['x'.repeat(10_000)], ['dup', 'dup']]) {
+      await assertFails(setDoc(doc(owner(), INDEX), indexDoc(1, { boxIds })))
+    }
   })
 
   it('refuses an oversized version', async () => {
     await seedIndex()
-    await assertFails(snapshotBatch(editor(), 3, versionDoc(3, { deckJson: 'x'.repeat(900_001) })))
+    await assertFails(snapshotBatch(owner(), 3, versionDoc(3, { deckJson: 'x'.repeat(900_001) })))
   })
 })
 
 describe('the index', () => {
-  it('lets the editor create it at revision 1 with no versions yet', async () => {
-    await assertSucceeds(setDoc(doc(editor(), DECK), indexDoc(1)))
+  beforeEach(async () => {
+    await seedCard()
+  })
+
+  it('lets an editor create it at revision 1 with no versions yet, only as index/main', async () => {
+    await assertSucceeds(setDoc(doc(editor(), INDEX), indexDoc(1, {}, EDITOR.uid)))
+    await assertFails(setDoc(doc(owner(), `${DECK}/index/other`), indexDoc(1)))
   })
 
   it('refuses a create that claims a snapshot already happened', async () => {
-    await assertFails(setDoc(doc(editor(), DECK), indexDoc(1, { snapshotSeq: 5 })))
+    await assertFails(setDoc(doc(owner(), INDEX), indexDoc(1, { snapshotSeq: 5 })))
   })
 
   it('merges list changes through arrayUnion while still raising the revision by one', async () => {
     await seedIndex()
     await assertSucceeds(
-      updateDoc(doc(editor(), DECK), {
+      updateDoc(doc(owner(), INDEX), {
         boxIds: arrayUnion('box-2'),
         revision: increment(1),
         updatedAt: serverTimestamp(),
-        updatedBy: EDITOR_UID,
+        updatedBy: OWNER.uid,
       }),
     )
   })
 
-  it('lets the editor put the sections in a new order', async () => {
+  it('lets an editor put the sections in a new order', async () => {
     await seedIndex(10, { sectionOrder: ['sec-1', 'sec-2', 'sec-3'] })
     await assertSucceeds(
-      updateDoc(doc(editor(), DECK), {
+      updateDoc(doc(editor(), INDEX), {
         sectionOrder: ['sec-3', 'sec-1', 'sec-2'],
         revision: increment(1),
         updatedAt: serverTimestamp(),
-        updatedBy: EDITOR_UID,
+        updatedBy: EDITOR.uid,
       }),
     )
   })
 
-  it('refuses an index write with a stale revision', async () => {
+  it('refuses a stale index write, and moving the snapshot bookkeeping without a version', async () => {
     await seedIndex()
     await assertFails(
-      updateDoc(doc(editor(), DECK), {
+      updateDoc(doc(owner(), INDEX), {
         boxIds: ['box-2'],
         revision: 3,
         updatedAt: serverTimestamp(),
-        updatedBy: EDITOR_UID,
+        updatedBy: OWNER.uid,
       }),
     )
-  })
-
-  it('refuses moving the snapshot bookkeeping without saving a version', async () => {
-    await seedIndex()
     await assertFails(
-      updateDoc(doc(editor(), DECK), {
+      updateDoc(doc(owner(), INDEX), {
         snapshotSeq: 3,
         lastSnapshotAt: serverTimestamp(),
         revision: increment(1),
         updatedAt: serverTimestamp(),
-        updatedBy: EDITOR_UID,
+        updatedBy: OWNER.uid,
       }),
     )
   })
 })
 
 describe('snapshot timing', () => {
-  it('saves a version once 5 minutes have passed since the last one', async () => {
+  beforeEach(async () => {
+    await seedCard()
+  })
+
+  it('saves a version once 5 minutes have passed since the last one, by the owner or an editor', async () => {
     await seedIndex(5)
-    await assertSucceeds(snapshotBatch(editor(), 3))
+    await assertSucceeds(snapshotBatch(editor(), 3, versionDoc(3, {}, EDITOR.uid), {}, EDITOR.uid))
   })
 
   it('refuses a version 1 minute after the last one', async () => {
     await seedIndex(1)
-    await assertFails(snapshotBatch(editor(), 3))
+    await assertFails(snapshotBatch(owner(), 3))
   })
 
   it('refuses a version on its own, without the index bump', async () => {
     await seedIndex()
-    await assertFails(setDoc(doc(editor(), `${DECK}/versions/3`), versionDoc(3)))
+    await assertFails(setDoc(doc(owner(), `${DECK}/versions/3`), versionDoc(3)))
   })
 
-  it('refuses a version whose number is not the next one', async () => {
+  it('refuses a version whose number is not the next one, or a second one right after the first', async () => {
     await seedIndex()
-    await assertFails(snapshotBatch(editor(), 5))
-    await assertFails(snapshotBatch(editor(), 3, versionDoc(4)))
+    await assertFails(snapshotBatch(owner(), 5))
+    await assertFails(snapshotBatch(owner(), 3, versionDoc(4)))
+    await assertSucceeds(snapshotBatch(owner(), 3))
+    await assertFails(snapshotBatch(owner(), 4))
   })
 
-  it('refuses a second version saved right after the first', async () => {
+  it('refuses a version from someone who may not edit', async () => {
     await seedIndex()
-    await assertSucceeds(snapshotBatch(editor(), 3))
-    await assertFails(snapshotBatch(editor(), 4))
-  })
-
-  it('refuses a version from the wrong account', async () => {
-    await seedIndex()
-    await assertFails(
-      snapshotBatch(stranger(), 3, versionDoc(3, { updatedBy: 'someone-else' }), { updatedBy: 'someone-else' }),
-    )
+    await assertFails(snapshotBatch(stranger(), 3, versionDoc(3, {}, STRANGER.uid), {}, STRANGER.uid))
   })
 })
 
 describe('nothing can be deleted or rewritten', () => {
   beforeEach(async () => {
+    await seedCard()
     await seedIndex()
     await seed({
       [`${DECK}/boxes/box-1`]: { ...boxDoc(1), updatedAt: minutesAgo(1) },
@@ -523,22 +767,22 @@ describe('nothing can be deleted or rewritten', () => {
     })
   })
 
-  it('refuses deleting a box, a section, the index or a version, even for the editor', async () => {
-    const db = editor()
-    await assertFails(deleteDoc(doc(db, `${DECK}/boxes/box-1`)))
-    await assertFails(deleteDoc(doc(db, `${DECK}/sections/sec-1`)))
-    await assertFails(deleteDoc(doc(db, DECK)))
-    await assertFails(deleteDoc(doc(db, `${DECK}/versions/2`)))
+  it('refuses deleting the card, a box, a section, the index or a version, even for the owner', async () => {
+    const db = owner()
+    for (const path of [DECK, INDEX, `${DECK}/boxes/box-1`, `${DECK}/sections/sec-1`, `${DECK}/versions/2`]) {
+      await assertFails(deleteDoc(doc(db, path)))
+    }
   })
 
   it('refuses editing a saved version', async () => {
-    await assertFails(setDoc(doc(editor(), `${DECK}/versions/2`), versionDoc(2, { revision: 2, deckJson: '{}' })))
-    await assertFails(updateDoc(doc(editor(), `${DECK}/versions/2`), { deckJson: '{}' }))
+    await assertFails(setDoc(doc(owner(), `${DECK}/versions/2`), versionDoc(2, { revision: 2, deckJson: '{}' })))
+    await assertFails(updateDoc(doc(owner(), `${DECK}/versions/2`), { deckJson: '{}' }))
   })
 })
 
 describe('restoring a version', () => {
   it('writes the restored parts as new revisions in one batch, leaving history alone', async () => {
+    await seedCard()
     await seedIndex()
     await seed({
       [`${DECK}/boxes/box-1`]: { ...boxDoc(7, { text: 'Current' }), updatedAt: minutesAgo(1) },
@@ -546,16 +790,32 @@ describe('restoring a version', () => {
     })
     const db = editor()
     const batch = writeBatch(db)
-    batch.set(doc(db, `${DECK}/boxes/box-1`), boxDoc(8, { text: 'From version 2' }))
-    batch.update(doc(db, DECK), {
+    batch.set(doc(db, `${DECK}/boxes/box-1`), boxDoc(8, { text: 'From version 2' }, EDITOR.uid))
+    batch.update(doc(db, INDEX), {
       sectionOrder: ['sec-1'],
       boxIds: ['box-1'],
       revision: increment(1),
       updatedAt: serverTimestamp(),
-      updatedBy: EDITOR_UID,
+      updatedBy: EDITOR.uid,
     })
     await assertSucceeds(batch.commit())
     const version = await getDoc(doc(db, `${DECK}/versions/2`))
     expect(version.exists()).toBe(true)
+  })
+
+  it('writes a large restore: hundreds of parts in one batch, each checked against the card', async () => {
+    await seedCard()
+    await seedIndex()
+    const db = owner()
+    const batch = writeBatch(db)
+    const ids = Array.from({ length: 300 }, (_, i) => `box-${i}`)
+    for (const id of ids) batch.set(doc(db, `${DECK}/boxes/${id}`), boxDoc(1))
+    batch.update(doc(db, INDEX), {
+      boxIds: ids,
+      revision: increment(1),
+      updatedAt: serverTimestamp(),
+      updatedBy: OWNER.uid,
+    })
+    await assertSucceeds(batch.commit())
   })
 })

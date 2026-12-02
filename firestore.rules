@@ -1,35 +1,66 @@
 rules_version = '2';
 
-// The deck is plain data that anyone may read one document at a time. Nobody may list or query a
-// collection except the editor, who may list saved versions. Only the shared editor account may
-// write, every write must have exactly the expected fields and raise `revision` by exactly 1, and
-// nothing may ever be deleted.
+// Every deck has an owner, who may share it with a group of editors (by Google account email) and
+// let anyone with its link view it or copy it. Nobody may list or query decks except to find their
+// own and those shared with them. Every write must have exactly the expected fields and raise
+// `revision` by exactly 1, and nothing may ever be deleted: a deleted deck goes to the Trash.
 //
 // Layout (src/sync/schema.ts mirrors every limit below):
-//   presentations/{deckId}                    index: section order, box ids, snapshot bookkeeping
-//   presentations/{deckId}/sections/{id}      one section and its slides
-//   presentations/{deckId}/boxes/{id}         one text box
-//   presentations/{deckId}/versions/{seq}     append-only snapshots of the whole deck
+//   decks/{deckId}                   card: title, owner, editors, link sharing, model, trash
+//   decks/{deckId}/index/main        index: section order, box ids, snapshot bookkeeping
+//   decks/{deckId}/sections/{id}     one section and its slides
+//   decks/{deckId}/boxes/{id}        one text box
+//   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ---- Who may write -------------------------------------------------------------------------
+    // ---- Who may do what -----------------------------------------------------------------------
 
-    // The UID of the shared editor account (editors@anxiety-presentation.invalid): Firebase console
-    // -> Authentication -> Users. If that account is ever recreated, put its new UID here and
-    // deploy the rules again. The rules tests and local emulators swap in a UID of their own.
-    function editorUid() {
-      return 'cskMj1XUGSPAHe5fIb3aH02GSV33';
+    // Google accounts carry a verified email. Editors are named by it, in lower case.
+    function signedInEmail() {
+      return request.auth != null && request.auth.token.email_verified == true
+        ? request.auth.token.email.lower()
+        : '';
     }
 
-    function isEditor() {
-      return request.auth != null && request.auth.uid == editorUid();
+    function isOwnerOf(card) {
+      return request.auth != null && request.auth.uid == card.ownerUid;
+    }
+
+    function isEditorOf(card) {
+      return signedInEmail() != '' && signedInEmail() in card.editorEmails;
+    }
+
+    function isMemberOf(card) {
+      return isOwnerOf(card) || isEditorOf(card);
+    }
+
+    // Owners and editors may read their decks; anyone may read one shared by link, unless it is in
+    // the Trash.
+    function mayRead(card) {
+      return isMemberOf(card) || (card.linkAccess != 'none' && !card.trashed);
+    }
+
+    function cardPath(deckId) {
+      return /databases/$(database)/documents/decks/$(deckId);
+    }
+
+    function mayReadDeck(deckId) {
+      return mayRead(get(cardPath(deckId)).data);
+    }
+
+    // Writes check the card as it will be after the write, so a new deck's card and slides can be
+    // saved in one batch. Only the owner can change who the editors are, so this cannot be used to
+    // let oneself in.
+    function mayEditDeck(deckId) {
+      let card = getAfter(cardPath(deckId)).data;
+      return isMemberOf(card) && !card.trashed;
     }
 
     // ---- Shared checks -------------------------------------------------------------------------
 
     function schemaVersion() {
-      return 2;
+      return 3;
     }
 
     function isId(value) {
@@ -62,6 +93,45 @@ service cloud.firestore {
       return value is number && value >= low && value <= high;
     }
 
+    // ---- The card ------------------------------------------------------------------------------
+
+    function isEmailList(value) {
+      return value is list
+        && value.size() <= 20
+        && value.toSet().size() == value.size()
+        && (value.size() == 0 || value.join(',').matches('[^A-Z\\s@,;]{1,64}@[^A-Z\\s@,;]{1,189}(,[^A-Z\\s@,;]{1,64}@[^A-Z\\s@,;]{1,189})*'));
+    }
+
+    function isValidCard(data) {
+      return hasExactly(data,
+          ['schemaVersion', 'revision', 'updatedAt', 'updatedBy', 'title', 'ownerUid', 'ownerEmail', 'editorEmails',
+            'linkAccess', 'model', 'trashed', 'createdAt', 'editedAt'], [])
+        && isStamped(data)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.ownerUid is string
+        && data.ownerEmail is string
+        && data.ownerEmail.size() <= 254
+        && isEmailList(data.editorEmails)
+        && data.linkAccess in ['none', 'view', 'copy']
+        && data.model is string
+        && data.model.matches('(builtin|uploaded):[A-Za-z0-9_-]{1,64}')
+        && data.trashed is bool
+        && data.createdAt is timestamp
+        && data.editedAt is timestamp
+        && (data.editedAt == request.time || (resource != null && data.editedAt == resource.data.editedAt));
+    }
+
+    // Editors may rename a deck and mark it edited; everything else on the card is the owner's.
+    function isValidCardChange() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editorEmails', 'linkAccess', 'trashed', 'editedAt'])
+        && (isOwnerOf(resource.data)
+          || (isEditorOf(resource.data) && !resource.data.trashed
+            && changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editedAt'])));
+    }
+
     // ---- The index document --------------------------------------------------------------------
 
     // Snapshot bookkeeping either stays as it was, or moves on by exactly one snapshot that is
@@ -74,7 +144,7 @@ service cloud.firestore {
         || (after.snapshotSeq == before.snapshotSeq + 1
           && after.lastSnapshotAt == request.time
           && request.time >= before.lastSnapshotAt + duration.value(240, 's')
-          && existsAfter(/databases/$(database)/documents/presentations/$(deckId)/versions/$(string(after.snapshotSeq))));
+          && existsAfter(/databases/$(database)/documents/decks/$(deckId)/versions/$(string(after.snapshotSeq))));
     }
 
     function isValidIndex(data) {
@@ -91,20 +161,36 @@ service cloud.firestore {
 
     // A section keeps its slides as parallel lists of strings, one entry per slide, so each list is
     // checked in one pass with join() and a pattern, whatever the number of slides.
+    // A list of `count` strings that match `pattern` once joined. For lists joined with ';', no
+    // entry may hold a ';' itself, so each slide's entry stays its own. (split() drops empty
+    // entries at the end, so a marker goes after the last one.)
     function isListOf(value, count, separator, pattern) {
-      return value is list && value.size() == count && value.join(separator).matches(pattern);
+      return value is list
+        && value.size() == count
+        && value.join(separator).matches(pattern)
+        && (separator != ';' || (value.join(';') + ';end').split(';').size() == count + 1);
     }
 
     function areValidSlides(data) {
       let count = data.slideIds.size();
-      let region = '(amygdala|hippocampus|caudate|putamen|pallidum|thalamus|dlpfc|ofc|acc|insula)';
-      let regions = '(' + region + '(,' + region + '){0,9})?';
+      // Ids, comma separated, per slide. Counted repeats nested this deep are more than the rules'
+      // regular expressions allow, so the shape is checked here and the size by the caps below.
+      let ids = '([A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*)?';
+      let number = '-?[0-9]+([.][0-9]+)?';
+      let view = '(' + number + ',' + number + '(,' + number + ')?)?';
       return count >= 1
         && isIdList(data.slideIds, 30)
         // All titles together are at most 30 lines of at most 200 characters each.
         && isListOf(data.slideTitles, count, '\n', '[^\n]{0,200}(\n[^\n]{0,200}){0,29}')
-        && isListOf(data.slideRegions, count, ';', regions + '(;' + regions + '){0,29}')
-        && isListOf(data.slideCircuits, count, ';', '(cstc)?(;(cstc)?){0,29}')
+        // The model parts and paths each slide lights, by id.
+        // At most 20 parts and 10 paths of at most 64 characters on each of at most 30 slides.
+        && isListOf(data.slideParts, count, ';', ids + '(;' + ids + '){0,29}')
+        && data.slideParts.join(';').size() <= 30 * 20 * 65
+        && isListOf(data.slidePaths, count, ';', ids + '(;' + ids + '){0,29}')
+        && data.slidePaths.join(';').size() <= 30 * 10 * 65
+        && (!('slideViews' in data)
+          || (isListOf(data.slideViews, count, ';', view + '(;' + view + '){0,29}')
+            && data.slideViews.join(';').size() <= 30 * 40))
         && (!('slideSides' in data) || isListOf(data.slideSides, count, ';', '(left)?(;(left)?){0,29}'))
         // A slide's own look, or '' where it uses the section's.
         && (!('slideBackdrops' in data)
@@ -118,8 +204,8 @@ service cloud.firestore {
     function isValidSection(data) {
       return hasExactly(data,
           ['schemaVersion', 'revision', 'updatedAt', 'updatedBy', 'title', 'backdrop', 'deleted',
-            'slideIds', 'slideTitles', 'slideRegions', 'slideCircuits'],
-          ['cursorEffect', 'particles', 'slideSides', 'slideBackdrops', 'slideCursors', 'slideParticles'])
+            'slideIds', 'slideTitles', 'slideParts', 'slidePaths'],
+          ['cursorEffect', 'particles', 'slideSides', 'slideBackdrops', 'slideCursors', 'slideParticles', 'slideViews'])
         && isStamped(data)
         && data.title is string
         && data.title.size() >= 1
@@ -164,8 +250,8 @@ service cloud.firestore {
     // A version is only written together with the index bump that names it (see isValidSnapshotBump).
     function isValidVersion(deckId, seq) {
       let data = request.resource.data;
-      let indexBefore = get(/databases/$(database)/documents/presentations/$(deckId)).data;
-      let indexAfter = getAfter(/databases/$(database)/documents/presentations/$(deckId)).data;
+      let indexBefore = get(/databases/$(database)/documents/decks/$(deckId)/index/main).data;
+      let indexAfter = getAfter(/databases/$(database)/documents/decks/$(deckId)/index/main).data;
       return hasExactly(data,
           ['schemaVersion', 'revision', 'updatedAt', 'updatedBy', 'seq', 'deckRevision', 'sectionCount', 'boxCount', 'deckJson'], [])
         && isStamped(data)
@@ -183,30 +269,51 @@ service cloud.firestore {
 
     // ---- Paths ---------------------------------------------------------------------------------
 
-    match /presentations/{deckId} {
-      allow get: if true;
-      allow create: if isEditor()
+    match /decks/{deckId} {
+      allow get: if mayRead(resource.data);
+      // Only the queries for one's own decks and the decks shared with one pass this.
+      allow list: if request.auth != null
+        && (resource.data.ownerUid == request.auth.uid
+          || (request.auth.token.email_verified == true && request.auth.token.email in resource.data.editorEmails));
+      allow create: if request.auth != null
         && isId(deckId)
-        && isValidIndex(request.resource.data)
-        && request.resource.data.snapshotSeq == 0
-        && request.resource.data.lastSnapshotAt == request.time;
-      allow update: if isEditor()
-        && isValidIndex(request.resource.data)
-        && isValidSnapshotBump(deckId);
+        && isValidCard(request.resource.data)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerEmail == signedInEmail()
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.trashed == false;
+      allow update: if isValidCard(request.resource.data)
+        && isValidCardChange()
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.ownerEmail == resource.data.ownerEmail
+        && request.resource.data.createdAt == resource.data.createdAt;
+
+      match /index/{name} {
+        allow get: if name == 'main' && mayReadDeck(deckId);
+        allow create: if name == 'main'
+          && mayEditDeck(deckId)
+          && isValidIndex(request.resource.data)
+          && request.resource.data.snapshotSeq == 0
+          && request.resource.data.lastSnapshotAt == request.time;
+        allow update: if name == 'main'
+          && mayEditDeck(deckId)
+          && isValidIndex(request.resource.data)
+          && isValidSnapshotBump(deckId);
+      }
 
       match /sections/{sectionId} {
-        allow get: if true;
-        allow create, update: if isEditor() && isId(sectionId) && isValidSection(request.resource.data);
+        allow get: if mayReadDeck(deckId);
+        allow create, update: if mayEditDeck(deckId) && isId(sectionId) && isValidSection(request.resource.data);
       }
 
       match /boxes/{boxId} {
-        allow get: if true;
-        allow create, update: if isEditor() && isId(boxId) && isValidBox(request.resource.data);
+        allow get: if mayReadDeck(deckId);
+        allow create, update: if mayEditDeck(deckId) && isId(boxId) && isValidBox(request.resource.data);
       }
 
       match /versions/{seq} {
-        allow get, list: if isEditor();
-        allow create: if isEditor() && isValidVersion(deckId, seq);
+        allow get, list: if isMemberOf(get(cardPath(deckId)).data);
+        allow create: if mayEditDeck(deckId) && isValidVersion(deckId, seq);
       }
     }
   }

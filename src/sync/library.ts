@@ -1,0 +1,238 @@
+/**
+ * The decks a person has: listing them, making new ones (blank, imported, or copied), and changing a
+ * deck's card (title, sharing, trash). Loads with the Firebase chunk, on demand.
+ */
+import {
+  collection,
+  doc,
+  getDoc,
+  increment,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+  writeBatch,
+  type Firestore,
+} from 'firebase/firestore'
+import { blankDeck } from '../data/sections'
+import { APP_NAME } from './config'
+import { decodeDeckFile, deckFileName, downloadFile, encodeDeckFile, type DeckFileContent } from './deckFile'
+import { getFirebase, type AuthUser } from './firebase'
+import { BATCH_LIMIT, collectionFor, guarded, indexPath, readIndex } from './firestoreTransport'
+import {
+  DEFAULT_MODEL,
+  LIMITS,
+  SCHEMA_VERSION,
+  boxFromDoc,
+  cardFromDoc,
+  cleanTitle,
+  deckToSnapshot,
+  isEmail,
+  normalizeEmail,
+  partDocument,
+  sectionFromDoc,
+  snapshotProblem,
+  type CardChange,
+  type DeckCard,
+  type DeckSnapshot,
+  type PartData,
+  type PartKind,
+} from './schema'
+
+function connection(): { db: Firestore; uid: string; email: string } {
+  const firebase = getFirebase()
+  const user = firebase?.auth.currentUser
+  if (!firebase || !user) throw new Error('Sign in first.')
+  return { db: firebase.db, uid: user.uid, email: normalizeEmail(user.email ?? '') }
+}
+
+/** A deck id nobody can guess, since anyone who has a shared deck's link can open it. */
+export function newDeckId(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
+  const bytes = crypto.getRandomValues(new Uint8Array(20))
+  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join('')
+}
+
+const byNewest = (a: DeckCard, b: DeckCard) => Math.max(b.editedAt, b.createdAt) - Math.max(a.editedAt, a.createdAt)
+
+export interface DeckLists {
+  owned: DeckCard[]
+  shared: DeckCard[]
+}
+
+/** Follows the decks this person owns and the ones others share with them to edit. */
+export function watchDecks(
+  user: AuthUser,
+  onDecks: (decks: DeckLists) => void,
+  onError: (message: string) => void,
+): () => void {
+  const firebase = getFirebase()
+  if (!firebase) return () => {}
+  const decks = collection(firebase.db, 'decks')
+  let owned: DeckCard[] | null = null
+  let shared: DeckCard[] | null = user.email ? null : []
+  const send = () => {
+    if (owned && shared) onDecks({ owned, shared: shared.filter((card) => card.ownerUid !== user.uid) })
+  }
+  const fail = (error: Error) => onError(error.message)
+  const stops = [
+    onSnapshot(
+      query(decks, where('ownerUid', '==', user.uid)),
+      (snapshot) => {
+        owned = snapshot.docs.flatMap((d) => cardFromDoc(d.id, d.data()) ?? []).sort(byNewest)
+        send()
+      },
+      fail,
+    ),
+  ]
+  if (user.email) {
+    stops.push(
+      onSnapshot(
+        query(decks, where('editorEmails', 'array-contains', user.email)),
+        (snapshot) => {
+          shared = snapshot.docs.flatMap((d) => cardFromDoc(d.id, d.data()) ?? []).sort(byNewest)
+          send()
+        },
+        fail,
+      ),
+    )
+  }
+  send()
+  return () => stops.forEach((stop) => stop())
+}
+
+/**
+ * Saves a whole deck as a new deck this person owns, and returns its id. The card goes first (the
+ * rules check every part against it), then the parts, then the index. A deck of up to a few
+ * hundred boxes is written in one all-or-nothing batch.
+ */
+export async function createDeck(content: DeckFileContent): Promise<string> {
+  const problem = snapshotProblem(content.deck)
+  if (problem) throw new Error(problem)
+  const { db, uid, email } = connection()
+  const deckId = newDeckId()
+  const deck = content.deck
+  const stamp = { schemaVersion: SCHEMA_VERSION, revision: 1, updatedAt: serverTimestamp(), updatedBy: uid }
+
+  const parts: { kind: PartKind; id: string; data: PartData }[] = [
+    ...deck.sectionOrder.map((id) => ({ kind: 'section' as const, id, data: deck.sections[id] })),
+    ...Object.entries(deck.boxes).map(([id, data]) => ({ kind: 'box' as const, id, data })),
+  ]
+  // The card takes the first slot of the first batch, and the index the last slot of the last.
+  const batches: (typeof parts)[] = []
+  for (let i = 0; i < parts.length || batches.length === 0; i += BATCH_LIMIT - 2) {
+    batches.push(parts.slice(i, i + BATCH_LIMIT - 2))
+  }
+
+  for (const [n, chunk] of batches.entries()) {
+    const batch = writeBatch(db)
+    if (n === 0) {
+      batch.set(doc(db, 'decks', deckId), {
+        ...stamp,
+        title: cleanTitle(content.title),
+        ownerUid: uid,
+        ownerEmail: email,
+        editorEmails: [],
+        linkAccess: 'none',
+        model: content.model || DEFAULT_MODEL,
+        trashed: false,
+        createdAt: serverTimestamp(),
+        editedAt: serverTimestamp(),
+      })
+    }
+    for (const part of chunk) {
+      batch.set(doc(db, 'decks', deckId, collectionFor(part.kind), part.id), {
+        ...partDocument(part.kind, part.data, null, 1, uid),
+        updatedAt: serverTimestamp(),
+      })
+    }
+    if (n === batches.length - 1) {
+      batch.set(doc(db, ...indexPath(deckId)), {
+        ...stamp,
+        sectionOrder: deck.sectionOrder,
+        boxIds: Object.keys(deck.boxes),
+        snapshotSeq: 0,
+        lastSnapshotAt: serverTimestamp(),
+      })
+    }
+    await guarded(batch.commit())
+  }
+  return deckId
+}
+
+/** A new deck with one title slide. */
+export function createBlankDeck(title: string): Promise<string> {
+  const clean = cleanTitle(title)
+  const { sections, boxes } = blankDeck(clean)
+  return createDeck({ title: clean, model: DEFAULT_MODEL, deck: deckToSnapshot(sections, boxes) })
+}
+
+/** Changes a deck's title, sharing or place in the trash. */
+export async function updateCard(deckId: string, change: CardChange): Promise<void> {
+  const { db, uid } = connection()
+  const update: Record<string, unknown> = {
+    revision: increment(1),
+    updatedAt: serverTimestamp(),
+    updatedBy: uid,
+  }
+  if (change.title !== undefined) update.title = cleanTitle(change.title)
+  if (change.linkAccess !== undefined) update.linkAccess = change.linkAccess
+  if (change.trashed !== undefined) update.trashed = change.trashed
+  if (change.editorEmails !== undefined) {
+    const emails = [...new Set(change.editorEmails.map(normalizeEmail))].filter(isEmail)
+    if (emails.length > LIMITS.editors) throw new Error(`A deck can have up to ${LIMITS.editors} editors.`)
+    update.editorEmails = emails
+  }
+  await guarded(updateDoc(doc(db, 'decks', deckId), update))
+}
+
+/** A deck as the server has it now: its card and all its slides. */
+export async function readDeck(deckId: string): Promise<{ card: DeckCard; deck: DeckSnapshot }> {
+  const firebase = getFirebase()
+  if (!firebase) throw new Error('This app is not connected.')
+  const db = firebase.db
+  const cardDoc = await guarded(getDoc(doc(db, 'decks', deckId)))
+  const card = cardDoc.exists() ? cardFromDoc(deckId, cardDoc.data()) : null
+  if (!card) throw new Error('That deck is not there any more.')
+  const indexDoc = await guarded(getDoc(doc(db, ...indexPath(deckId))))
+  if (!indexDoc.exists()) throw new Error('That deck has no slides yet.')
+  const index = readIndex(indexDoc.data())
+  const read = (kind: PartKind, id: string) => guarded(getDoc(doc(db, 'decks', deckId, collectionFor(kind), id)))
+  const [sectionDocs, boxDocs] = await Promise.all([
+    Promise.all(index.sectionOrder.map((id) => read('section', id))),
+    Promise.all(index.boxIds.map((id) => read('box', id))),
+  ])
+  const deck: DeckSnapshot = { sectionOrder: [], sections: {}, boxes: {} }
+  for (const snapshot of sectionDocs) {
+    const data = snapshot.exists() ? sectionFromDoc(snapshot.data()) : null
+    if (data) {
+      deck.sectionOrder.push(snapshot.id)
+      deck.sections[snapshot.id] = data
+    }
+  }
+  for (const snapshot of boxDocs) {
+    const data = snapshot.exists() ? boxFromDoc(snapshot.data()) : null
+    if (data && data.text.trim()) deck.boxes[snapshot.id] = data
+  }
+  return { card, deck }
+}
+
+/** Makes this person their own copy of a deck, and returns the copy's id. */
+export async function copyDeck(deckId: string): Promise<string> {
+  const { card, deck } = await readDeck(deckId)
+  return createDeck({ title: `Copy of ${card.title}`, model: card.model, deck })
+}
+
+/** Downloads a deck as a .deck file. */
+export async function exportDeck(deckId: string): Promise<void> {
+  const { card, deck } = await readDeck(deckId)
+  const bytes = encodeDeckFile({ title: card.title, model: card.model, deck }, APP_NAME)
+  downloadFile(deckFileName(card.title), bytes, 'application/zip')
+}
+
+/** Reads a deck file and saves it as a new deck this person owns. Returns the new deck's id. */
+export async function importDeckFile(file: Blob): Promise<string> {
+  const content = decodeDeckFile(new Uint8Array(await file.arrayBuffer()))
+  return createDeck(content)
+}

@@ -107,16 +107,6 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
         <Icon d="M8 4.5V8l2.3 1.5 M2.6 8a5.4 5.4 0 1 0 1.6-3.8 M2.4 2.6v2.6H5" />
       </button>
 
-      <button
-        type="button"
-        className="tool-icon"
-        title="Lock Input mode (require password again)"
-        aria-label="Lock Input mode"
-        onClick={() => deck.lockInputMode()}
-      >
-        <Icon d="M4.5 7V5.2a3.5 3.5 0 0 1 7 0V7 M3.5 7h9v6.5h-9z" />
-      </button>
-
       <DoneButton />
     </motion.div>
   )

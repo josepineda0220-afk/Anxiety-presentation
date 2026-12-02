@@ -10,7 +10,7 @@ export function isTyping(target: EventTarget | null) {
 }
 
 /**
- * I toggles input mode (opening the password gate if locked). In input mode: Esc steps back out
+ * I toggles input mode, for someone who may edit the deck. In input mode: Esc steps back out
  * (stop typing, then deselect, then leave), Enter edits the selected box, and Delete or Backspace removes it.
  */
 export function useDeckKeys() {
@@ -19,9 +19,7 @@ export function useDeckKeys() {
       const deck = useDeck.getState()
 
       if (event.key === 'Escape') {
-        if (deck.promptingPassword) {
-          deck.cancelPasswordPrompt()
-        } else if (deck.editingId) {
+        if (deck.editingId) {
           deck.stopEditing()
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
         } else if (deck.selectedId) deck.select(null)

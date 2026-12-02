@@ -36,9 +36,12 @@ import {
 } from './schema'
 
 /** Most writes in one batch is 500; this leaves room for the index. */
-const BATCH_LIMIT = 450
+export const BATCH_LIMIT = 450
 
-const collectionFor = (kind: PartKind) => (kind === 'section' ? 'sections' : 'boxes')
+export const collectionFor = (kind: PartKind) => (kind === 'section' ? 'sections' : 'boxes')
+
+/** Where a deck keeps its index, below its card. */
+export const indexPath = (deckId: string) => ['decks', deckId, 'index', 'main'] as const
 
 /** Firestore error codes that mean the rules said no. Anything else is worth trying again. */
 const REFUSED = new Set([
@@ -49,14 +52,14 @@ const REFUSED = new Set([
   'already-exists',
 ])
 
-function toSyncError(error: unknown): SyncError {
+export function toSyncError(error: unknown): SyncError {
   if (error instanceof SyncError) return error
   const code = (error as { code?: string }).code ?? ''
   const message = error instanceof Error ? error.message : String(error)
   return new SyncError(REFUSED.has(code) ? 'refused' : 'retry', message)
 }
 
-async function guarded<T>(work: Promise<T>): Promise<T> {
+export async function guarded<T>(work: Promise<T>): Promise<T> {
   try {
     return await work
   } catch (error) {
@@ -66,7 +69,7 @@ async function guarded<T>(work: Promise<T>): Promise<T> {
 
 const millis = (value: unknown) => (value as Timestamp | null)?.toMillis?.() ?? 0
 
-function readIndex(data: DocumentData): DeckIndex {
+export function readIndex(data: DocumentData): DeckIndex {
   return {
     revision: Number(data.revision) || 0,
     sectionOrder: Array.isArray(data.sectionOrder) ? data.sectionOrder : [],
@@ -104,8 +107,8 @@ export function createFirestoreTransport(
 ): SyncTransport & {
   listVersions(count?: number): Promise<SavedVersion[]>
 } {
-  const indexRef = doc(db, 'presentations', deckId)
-  const partRef = (kind: PartKind, id: string) => doc(db, 'presentations', deckId, collectionFor(kind), id)
+  const indexRef = doc(db, ...indexPath(deckId))
+  const partRef = (kind: PartKind, id: string) => doc(db, 'decks', deckId, collectionFor(kind), id)
 
   const editor = () => {
     const id = uid()
@@ -128,8 +131,8 @@ export function createFirestoreTransport(
           if (!isServerTruth(snapshot)) return
           if (!snapshot.exists()) return onIndex(null)
           const data = snapshot.data()
-          // A deck stored in a format this build does not understand: show the deck built into the
-          // app, and save nothing, rather than overwrite data it cannot read.
+          // A deck stored in a format this build does not understand: save nothing, rather than
+          // overwrite data it cannot read.
           if (data.schemaVersion !== SCHEMA_VERSION) {
             return onError(
               new Error(
@@ -196,7 +199,7 @@ export function createFirestoreTransport(
     async saveSnapshot(seq, snapshot, deckRevision) {
       const by = editor()
       const batch = writeBatch(db)
-      batch.set(doc(db, 'presentations', deckId, 'versions', String(seq)), {
+      batch.set(doc(db, 'decks', deckId, 'versions', String(seq)), {
         schemaVersion: SCHEMA_VERSION,
         revision: 1,
         updatedAt: serverTimestamp(),
@@ -211,10 +214,10 @@ export function createFirestoreTransport(
       await guarded(batch.commit())
     },
 
-    async writeDeck(writes, lists, create) {
+    async writeDeck(writes, lists) {
       const by = editor()
-      // Parts go first and the index last, so nobody is pointed at a part before it exists. A deck
-      // the size of this one fits in a single, all-or-nothing batch.
+      // Parts go first and the index last, so nobody is pointed at a part before it exists. Most
+      // decks fit in a single, all-or-nothing batch.
       const chunks: PartWrite[][] = []
       for (let i = 0; i < writes.length; i += BATCH_LIMIT) chunks.push(writes.slice(i, i + BATCH_LIMIT))
       if (chunks.length === 0) chunks.push([])
@@ -222,20 +225,7 @@ export function createFirestoreTransport(
         const batch = writeBatch(db)
         for (const write of chunk) batch.set(partRef(write.kind, write.id), partData(write, by))
         if (i === chunks.length - 1) {
-          if (create) {
-            batch.set(indexRef, {
-              schemaVersion: SCHEMA_VERSION,
-              revision: 1,
-              updatedAt: serverTimestamp(),
-              updatedBy: by,
-              sectionOrder: lists.sectionOrder,
-              boxIds: lists.boxIds,
-              snapshotSeq: 0,
-              lastSnapshotAt: serverTimestamp(),
-            })
-          } else {
-            batch.update(indexRef, { sectionOrder: lists.sectionOrder, boxIds: lists.boxIds, ...stamp(by) })
-          }
+          batch.update(indexRef, { sectionOrder: lists.sectionOrder, boxIds: lists.boxIds, ...stamp(by) })
         }
         await guarded(batch.commit())
       }
@@ -243,7 +233,7 @@ export function createFirestoreTransport(
 
     async listVersions(count = 20) {
       const snapshots = await guarded(
-        getDocs(query(collection(db, 'presentations', deckId, 'versions'), orderBy('seq', 'desc'), limit(count))),
+        getDocs(query(collection(db, 'decks', deckId, 'versions'), orderBy('seq', 'desc'), limit(count))),
       )
       return snapshots.docs.map((snapshot) => {
         const data = snapshot.data()

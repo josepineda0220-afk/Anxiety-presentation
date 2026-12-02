@@ -1,14 +1,16 @@
 /**
- * Connects the deck store to Firestore through the sync engine. This module and the Firebase SDK
- * load in their own chunk after the first paint (see main.tsx).
+ * Connects the app to Firebase: who is signed in, and the open deck, kept in step with Firestore
+ * through the sync engine. This module and the Firebase SDK load in their own chunk after the first
+ * paint (see main.tsx).
  */
+import { doc, increment, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore'
 import type { Section } from '../data/sections'
 import { useDeck, type TextBox } from '../deck/deckStore'
 import { SyncEngine, type ConflictChoice, type LocalDeck } from './engine'
-import { PRESENTATION_ID } from './config'
-import { currentUid, getFirebase, signInEditor, signOutEditor, watchEditor, type SignInResult } from './firebase'
+import { currentUid, getFirebase, signInWithGoogle, signOutUser, watchUser, type SignInResult } from './firebase'
 import { createFirestoreTransport, type SavedVersion } from './firestoreTransport'
-import { boxToData, partKey, sectionToData, snapshotToDeck, type DeckSnapshot } from './schema'
+import { boxToData, cardFromDoc, partKey, roleIn, sectionToData, snapshotToDeck, type DeckSnapshot } from './schema'
+import { useSession } from './session'
 import { useSyncStatus } from './syncStatus'
 
 let engine: SyncEngine | null = null
@@ -82,64 +84,193 @@ function reordered(before: Section[], after: Section[]) {
   return after.every((s) => ids.has(s.id)) && after.some((s, i) => s.id !== before[i].id)
 }
 
-/** Starts following the cloud deck, and saving edits while signed in. Returns a function that stops. */
-export function startCloudSync(): () => void {
+// ---- Signing in ---------------------------------------------------------------------------------
+
+/** Follows who is signed in, for as long as the app runs. */
+export function startSession(): () => void {
   const firebase = getFirebase()
   const status = useSyncStatus.getState()
   if (!firebase) {
     status.setConfigured(false)
+    useSession.setState({ auth: 'unavailable', user: null })
     return () => {}
   }
   status.setConfigured(true)
-
-  transport = createFirestoreTransport(firebase.db, PRESENTATION_ID, currentUid)
-  const syncEngine = new SyncEngine(transport, storeDeck, {
-    onState: (state) => useSyncStatus.getState().setEngine(state),
-  })
-  engine = syncEngine
-  syncEngine.start()
-
-  const stopAuth = watchEditor((signedIn) => {
-    syncEngine.setWritable(signedIn)
-    useDeck.getState().setUnlocked(signedIn)
-  })
-
-  let previous = useDeck.getState()
-  const stopStore = useDeck.subscribe((state) => {
-    const before = previous
-    previous = state
-    if (applying) return
-    const keys = changedParts(before, state)
-    if (keys.length > 0) syncEngine.localChanged(keys)
-    if (reordered(before.sections, state.sections)) syncEngine.sectionsReordered(state.sections.map((s) => s.id))
-    if (before.editingId && before.editingId !== state.editingId)
-      syncEngine.editingStopped(partKey('box', before.editingId))
-  })
 
   const onOnline = () => useSyncStatus.getState().setOnline(navigator.onLine)
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOnline)
   onOnline()
 
+  const stopUser = watchUser((user) => useSession.setState({ user, auth: user ? 'signedIn' : 'signedOut' }))
   return () => {
     window.removeEventListener('online', onOnline)
     window.removeEventListener('offline', onOnline)
-    stopStore()
-    stopAuth()
-    syncEngine.stop()
-    engine = null
-    transport = null
+    stopUser()
   }
 }
 
-export async function signIn(password: string): Promise<SignInResult> {
-  return signInEditor(password)
+export async function signIn(): Promise<SignInResult> {
+  return signInWithGoogle()
 }
 
 /** Saves what is waiting (for a few seconds at most), then signs out. */
 export async function signOut(): Promise<void> {
   await engine?.flushNow()
-  await signOutEditor()
+  await signOutUser()
+}
+
+// ---- The open deck ------------------------------------------------------------------------------
+
+/** How often the card's "last edited" time is brought up to date while people edit. */
+const EDITED_EVERY_MS = 2 * 60_000
+
+/**
+ * Opens a deck: follows its card, loads its slides and, for its owner and editors, saves their
+ * changes. Opening it again after the signed-in person changes picks up their new rights. Returns
+ * a function that closes it.
+ */
+export function openDeck(deckId: string): () => void {
+  const firebase = getFirebase()
+  useDeck.getState().resetDeck()
+  if (!firebase) {
+    useSession.setState({ deckId, deckStatus: 'error', card: null, deckProblem: 'This app is not connected.' })
+    return () => {}
+  }
+  const db = firebase.db
+  useSession.setState({ deckId, deckStatus: 'loading', card: null, role: 'viewer', deckProblem: null })
+
+  let stopEngine: (() => void) | null = null
+  let lastEditedTouch = 0
+
+  /** Starts loading the slides, once the card shows this person may read them. */
+  const startEngine = () => {
+    if (stopEngine) return
+    transport = createFirestoreTransport(db, deckId, currentUid)
+    const syncEngine = new SyncEngine(transport, storeDeck, {
+      onState: (state) => {
+        useSyncStatus.getState().setEngine(state)
+        // Keep the card's "last edited" time roughly current, for My decks.
+        const savedAt = state.lastSavedAt
+        if (savedAt && savedAt - lastEditedTouch > EDITED_EVERY_MS && useSession.getState().role !== 'viewer') {
+          lastEditedTouch = savedAt
+          const uid = currentUid()
+          if (uid) {
+            updateDoc(doc(db, 'decks', deckId), {
+              editedAt: serverTimestamp(),
+              revision: increment(1),
+              updatedAt: serverTimestamp(),
+              updatedBy: uid,
+            }).catch(() => {})
+          }
+        }
+      },
+    })
+    engine = syncEngine
+    syncEngine.start()
+
+    let previous = useDeck.getState()
+    const stopStore = useDeck.subscribe((state) => {
+      const before = previous
+      previous = state
+      if (applying) return
+      // A deck always keeps at least one section, so a store with none is being emptied between
+      // decks, never edited. Saving that would remove every part of this deck.
+      if (state.sections.length === 0 || before.sections.length === 0) return
+      const keys = changedParts(before, state)
+      if (keys.length > 0) syncEngine.localChanged(keys)
+      if (reordered(before.sections, state.sections)) syncEngine.sectionsReordered(state.sections.map((s) => s.id))
+      if (before.editingId && before.editingId !== state.editingId)
+        syncEngine.editingStopped(partKey('box', before.editingId))
+    })
+
+    stopEngine = () => {
+      stopStore()
+      syncEngine.stop()
+      if (engine === syncEngine) {
+        engine = null
+        transport = null
+      }
+    }
+  }
+
+  /** Applies the card and the signed-in person's rights to the deck. */
+  const applyAccess = () => {
+    const { card, user } = useSession.getState()
+    if (!card) return
+    const role = roleIn(card, user)
+    const canEdit = role !== 'viewer' && !card.trashed
+    useSession.setState({ role })
+    useDeck.getState().setCanEdit(canEdit)
+    engine?.setWritable(canEdit)
+  }
+
+  /**
+   * Stops loading and saving the slides, when the deck can no longer be read. Their listeners have
+   * stopped by then, so if access comes back the slides load afresh.
+   */
+  const dropEngine = () => {
+    if (!stopEngine) return
+    stopEngine()
+    stopEngine = null
+    useSyncStatus.getState().setEngine(null)
+    useDeck.getState().resetDeck()
+  }
+
+  let stopCard: () => void = () => {}
+  const watchCard = () => {
+    stopCard()
+    stopCard = onSnapshot(
+      doc(db, 'decks', deckId),
+      (snapshot) => {
+        if (snapshot.metadata.fromCache && !snapshot.exists()) return
+        const card = snapshot.exists() ? cardFromDoc(deckId, snapshot.data()) : null
+        if (!card) {
+          dropEngine()
+          useSession.setState({ deckStatus: 'missing', card: null })
+          return
+        }
+        useSession.setState({ deckStatus: 'ready', card, deckProblem: null })
+        startEngine()
+        applyAccess()
+      },
+      (error) => {
+        const code = (error as { code?: string }).code
+        dropEngine()
+        useSession.setState({
+          deckStatus: code === 'permission-denied' ? 'denied' : 'error',
+          card: null,
+          deckProblem: code === 'permission-denied' ? null : error.message,
+        })
+      },
+    )
+  }
+
+  // Signing in or out changes what this person may read, so the card is followed afresh. The
+  // slides keep loading if they already were.
+  let uid = useSession.getState().user?.uid ?? null
+  let authKnown = useSession.getState().auth !== 'loading'
+  if (authKnown) watchCard()
+  const stopAuth = useSession.subscribe((state) => {
+    const nextUid = state.user?.uid ?? null
+    if (state.auth === 'loading') return
+    if (!authKnown || nextUid !== uid) {
+      authKnown = true
+      uid = nextUid
+      if (useSession.getState().deckStatus !== 'ready' || !stopEngine) watchCard()
+      else applyAccess()
+    }
+  })
+
+  return () => {
+    stopAuth()
+    stopCard()
+    if (engine) void engine.flushNow()
+    stopEngine?.()
+    useSyncStatus.getState().setEngine(null)
+    useDeck.getState().resetDeck()
+    useSession.setState({ deckId: null, deckStatus: 'idle', card: null, role: 'viewer', deckProblem: null })
+  }
 }
 
 export function resolveConflict(key: string, choice: ConflictChoice) {
@@ -154,4 +285,9 @@ export async function listVersions(): Promise<SavedVersion[]> {
 export async function restoreVersion(snapshot: DeckSnapshot): Promise<void> {
   if (!engine) throw new Error('The deck is not connected.')
   await engine.restore(snapshot)
+}
+
+/** The open deck as the server has it, for exporting or copying. Null until it has loaded. */
+export function openDeckSnapshot(): DeckSnapshot | null {
+  return engine?.isReady() ? engine.confirmedSnapshot() : null
 }

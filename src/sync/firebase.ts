@@ -1,17 +1,19 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app'
 import { ReCaptchaEnterpriseProvider, initializeAppCheck } from 'firebase/app-check'
 import {
-  browserSessionPersistence,
+  GoogleAuthProvider,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
   connectAuthEmulator,
+  indexedDBLocalPersistence,
   initializeAuth,
   onAuthStateChanged,
-  signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   type Auth,
 } from 'firebase/auth'
 import { connectFirestoreEmulator, initializeFirestore, type Firestore } from 'firebase/firestore'
-import { USE_EMULATORS, appCheckSiteKey, editorEmail, readFirebaseConfig } from './config'
-
+import { USE_EMULATORS, appCheckSiteKey, readFirebaseConfig } from './config'
 declare global {
   // Read by App Check: `true` prints a debug token to the console; a string uses that token.
   var FIREBASE_APPCHECK_DEBUG_TOKEN: boolean | string | undefined
@@ -48,8 +50,11 @@ export function getFirebase(): FirebaseHandles | null {
     initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(siteKey), isTokenAutoRefreshEnabled: true })
   }
 
-  // Signing in lasts until this tab closes (it survives a reload of the tab, not a new tab).
-  const auth = initializeAuth(app, { persistence: browserSessionPersistence })
+  // Signing in lasts until the person signs out. The popup resolver is what signInWithPopup needs.
+  const auth = initializeAuth(app, {
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+    popupRedirectResolver: browserPopupRedirectResolver,
+  })
   const db = initializeFirestore(app, {})
   if (USE_EMULATORS) {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true })
@@ -59,52 +64,58 @@ export function getFirebase(): FirebaseHandles | null {
   return handles
 }
 
-export type SignInResult = 'ok' | 'wrong' | 'rate-limited' | 'offline' | 'unavailable'
+export type SignInResult = 'ok' | 'cancelled' | 'blocked' | 'offline' | 'unavailable'
 
-/** The sign-in errors that mean "that password didn't work". They all get the same message. */
-const CREDENTIAL_ERRORS = new Set([
-  'auth/invalid-credential',
-  'auth/invalid-login-credentials',
-  'auth/wrong-password',
-  'auth/user-not-found',
-  'auth/user-disabled',
-  'auth/missing-password',
-  'auth/invalid-email',
-])
+/** The signed-in person, as the app needs them. */
+export interface AuthUser {
+  uid: string
+  /** Lower case. Null for an account without a verified email, which cannot be added as an editor. */
+  email: string | null
+  name: string
+  photoUrl: string | null
+}
 
-/** Signs in as the shared editor account with the team password. */
-export async function signInEditor(password: string): Promise<SignInResult> {
+/** Signs in with a Google account, in a popup. */
+export async function signInWithGoogle(): Promise<SignInResult> {
   const firebase = getFirebase()
-  const email = editorEmail()
-  if (!firebase || !email) return 'unavailable'
+  if (!firebase) return 'unavailable'
   try {
-    await signInWithEmailAndPassword(firebase.auth, email, password)
+    const provider = new GoogleAuthProvider()
+    provider.setCustomParameters({ prompt: 'select_account' })
+    await signInWithPopup(firebase.auth, provider)
     return 'ok'
   } catch (error) {
     const code = (error as { code?: string }).code ?? ''
-    if (code === 'auth/too-many-requests') return 'rate-limited'
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return 'cancelled'
+    if (code === 'auth/popup-blocked') return 'blocked'
     if (code === 'auth/network-request-failed') return 'offline'
-    // Anything else is set-up trouble (worth a note for whoever runs the deck), but the person
-    // signing in sees the same message as for a wrong password.
-    if (!CREDENTIAL_ERRORS.has(code)) console.warn('Sign-in failed:', code || error)
-    return 'wrong'
+    console.warn('Sign-in failed:', code || error)
+    return 'unavailable'
   }
 }
 
-export async function signOutEditor(): Promise<void> {
+export async function signOutUser(): Promise<void> {
   const firebase = getFirebase()
   if (firebase?.auth.currentUser) await signOut(firebase.auth)
 }
 
-/** Calls back with whether the editor account is signed in on this tab, now and on every change. */
-export function watchEditor(onChange: (signedIn: boolean) => void): () => void {
+/** Calls back with the signed-in person, or null, now and on every change. */
+export function watchUser(onChange: (user: AuthUser | null) => void): () => void {
   const firebase = getFirebase()
-  const email = editorEmail()
-  if (!firebase || !email) {
-    onChange(false)
+  if (!firebase) {
+    onChange(null)
     return () => {}
   }
-  return onAuthStateChanged(firebase.auth, (user) => onChange(user?.email?.toLowerCase() === email.toLowerCase()))
+  return onAuthStateChanged(firebase.auth, (user) =>
+    onChange(
+      user && {
+        uid: user.uid,
+        email: user.email && user.emailVerified ? user.email.toLowerCase() : null,
+        name: user.displayName || user.email || 'Signed in',
+        photoUrl: user.photoURL,
+      },
+    ),
+  )
 }
 
 export function currentUid(): string | null {

@@ -13,7 +13,7 @@ const box = (patch: Partial<BoxData> = {}): BoxData => ({
   ...patch,
 })
 
-const slide = (id: string, title = id) => ({ id, title, focus: { regions: [], circuits: [] } })
+const slide = (id: string, title = id) => ({ id, title, focus: { parts: [], paths: [] } })
 const section = (slides: ReturnType<typeof slide>[], patch: Partial<SectionData> = {}): SectionData => ({
   title: 'Section',
   backdrop: 'blue',

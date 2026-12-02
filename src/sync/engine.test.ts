@@ -125,8 +125,7 @@ class FakeServer {
         this.versions.push({ seq, snapshot: structuredClone(snapshot) })
         this.setIndex({ ...index, revision: index.revision + 1, snapshotSeq: seq, lastSnapshotAt: Date.now() })
       },
-      writeDeck: async (writes, lists, create) => {
-        if (create && this.index) throw new SyncError('refused', 'exists')
+      writeDeck: async (writes, lists) => {
         for (const write of writes) {
           const current = this.parts.get(partKey(write.kind, write.id))?.revision ?? 0
           if (write.revision !== current + 1) throw new SyncError('refused', 'stale revision')
@@ -228,7 +227,7 @@ const box = (text: string, extra: Partial<BoxData> = {}): BoxData => ({
 const section = (title: string): SectionData => ({
   title,
   backdrop: 'blue',
-  slides: [{ id: 's1', title: 'One', focus: { regions: [], circuits: [] } }],
+  slides: [{ id: 's1', title: 'One', focus: { parts: [], paths: [] } }],
 })
 
 let server: FakeServer
@@ -319,22 +318,19 @@ describe('loading the deck', () => {
     expect(engine.state()).toMatchObject({ phase: 'ready', problem: null })
   })
 
-  it('creates the deck from the one on screen when the cloud has none and an editor signs in', async () => {
+  it('never writes a deck the cloud does not have, even for an editor', async () => {
     server = new FakeServer()
     const deck = new FakeDeck()
     deck.sections.set('sec1', section('Intro'))
     deck.order = ['sec1']
-    deck.boxes.set('b1', box('Seed'))
     const engine = new SyncEngine(server.transport(), deck)
     deck.engine = engine
     engine.start()
-    await settle()
-    expect(engine.state().phase).toBe('missing')
     engine.setWritable(true)
     await settle()
-    expect(server.index).toMatchObject({ sectionOrder: ['sec1'], boxIds: ['b1'] })
-    expect(server.get('box', 'b1')).toEqual({ revision: 1, data: box('Seed') })
-    expect(engine.state().phase).toBe('ready')
+    expect(engine.state().phase).toBe('missing')
+    expect(server.index).toBeNull()
+    expect(server.writes).toHaveLength(0)
   })
 })
 

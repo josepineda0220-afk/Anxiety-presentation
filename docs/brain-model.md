@@ -1,6 +1,6 @@
 # Brain model
 
-`public/models/brain.glb` is generated from the [Z-Anatomy](https://github.com/Z-Anatomy/Models-of-human-anatomy)
+The brain is the app's built-in model (`builtin:brain`). `public/models/brain.glb` is generated from the [Z-Anatomy](https://github.com/Z-Anatomy/Models-of-human-anatomy)
 atlas and committed to the repository. Rebuilding it is only needed to change the model itself.
 
 ## Contents
@@ -13,6 +13,9 @@ The model contains named nodes that `src/brain/regions.ts` refers to:
 | Cortical patches | `dlpfc_*`, `ofc_*`, `acc_*`, `insula_*`: cut from the cortex surface, hidden until focused |
 | Deep structures  | `amygdala_*`, `hippocampus_*`, `caudate_*`, `putamen_*`, `pallidum_*`, `thalamus_*`        |
 | Other            | `corpus_callosum`                                                                          |
+
+Slides name the brain's **parts** by the ids in `REGIONS` (`amygdala`, `insula`, `dlpfc` and so on), each of which
+lights both hemispheres' nodes, and its one **path**, `cstc`, by the id in `CIRCUITS`.
 
 `_l` and `_r` are the left and right hemispheres. Vertex colours carry baked sulcal-depth shading. Coordinates:
 1 unit = 5 cm, origin at the centre of the brain, +Y up, +Z anterior, +X patient left.

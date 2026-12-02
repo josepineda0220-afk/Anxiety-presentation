@@ -1,5 +1,5 @@
 import { Box3, Sphere, Vector3 } from 'three'
-import { CIRCUITS, REGIONS, isIdle, type CameraPose, type Focus } from './regions'
+import { CIRCUITS, REGIONS, isCircuitId, isIdle, isRegionId, type CameraPose, type Focus } from './regions'
 
 export const FRONT_VIEW: CameraPose = { yaw: 0, pitch: -0.06 }
 
@@ -16,11 +16,11 @@ export interface FocusPlan {
 /** Every mesh node a focus lights up, with the colour it should glow. */
 function targetNodes(focus: Focus): Map<string, string> {
   const out = new Map<string, string>()
-  for (const circuitId of focus.circuits) {
+  for (const circuitId of focus.paths.filter(isCircuitId)) {
     const circuit = CIRCUITS[circuitId]
     for (const stop of circuit.stops) out.set(`${stop}_${circuit.side}`, REGIONS[stop].color)
   }
-  for (const id of focus.regions) {
+  for (const id of focus.parts.filter(isRegionId)) {
     for (const node of REGIONS[id].nodes) out.set(node, REGIONS[id].color)
   }
   return out
@@ -28,8 +28,10 @@ function targetNodes(focus: Focus): Map<string, string> {
 
 function firstView(focus: Focus): CameraPose {
   if (focus.pose) return focus.pose
-  if (focus.circuits.length > 0) return CIRCUITS[focus.circuits[0]].view
-  return REGIONS[focus.regions[0]].view
+  const path = focus.paths.find(isCircuitId)
+  if (path) return CIRCUITS[path].view
+  const part = focus.parts.find(isRegionId)
+  return part ? REGIONS[part].view : FRONT_VIEW
 }
 
 /**

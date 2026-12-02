@@ -1,17 +1,19 @@
 /**
- * How the deck is stored in Firestore, as plain data. firestore.rules enforces every limit here, so
+ * How decks are stored in Firestore, as plain data. firestore.rules enforces every limit here, so
  * keep the two in step.
  *
- *   presentations/{deckId}                 the index: section order, box ids, snapshot bookkeeping
- *   presentations/{deckId}/sections/{id}   one section and its slides
- *   presentations/{deckId}/boxes/{id}      one text box
- *   presentations/{deckId}/versions/{seq}  append-only snapshots of the whole deck
+ *   decks/{deckId}                   the card: title, owner, who else may edit, link sharing, model
+ *   decks/{deckId}/index/main        the index: section order, box ids, snapshot bookkeeping
+ *   decks/{deckId}/sections/{id}     one section and its slides
+ *   decks/{deckId}/boxes/{id}        one text box
+ *   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
  *
  * Each section and each box is its own document with its own revision, so edits to different parts
  * never collide. Removing a part writes it again with `deleted: true`, since nothing may be deleted.
  *
  * This module has no Firebase imports, so tests and the main bundle can use it freely.
  */
+import type { CameraPose, Focus } from '../brain/regions'
 import {
   BACKDROP_THEMES,
   DEFAULT_CURSOR_EFFECT,
@@ -22,8 +24,11 @@ import {
 } from '../data/sections'
 import type { TextBox } from '../deck/deckStore'
 
-/** 1 was the encrypted single-document envelope. */
-export const SCHEMA_VERSION = 2
+/**
+ * 1 was the encrypted single-document envelope, and 2 the single shared deck with brain-only slide
+ * focus. 3 has many decks, each with an owner, and slide focus by any model's part ids.
+ */
+export const SCHEMA_VERSION = 3
 
 export const LIMITS = {
   textLength: 5000,
@@ -36,25 +41,52 @@ export const LIMITS = {
   /** Width and length of a box, in stage units. */
   boxSize: 200,
   snapshotJsonLength: 900_000,
+  /** Model parts one slide can light up. */
+  partsPerSlide: 20,
+  /** Model paths one slide can trace. */
+  pathsPerSlide: 10,
+  /** People besides the owner who may edit a deck. */
+  editors: 20,
+  emailLength: 254,
 } as const
 
 /** How often the app saves a version while people edit. The rules allow one every 4 minutes or more. */
 export const SNAPSHOT_INTERVAL_MS = 5 * 60_000
 
-const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 
-const REGION_IDS = [
-  'amygdala',
-  'hippocampus',
-  'caudate',
-  'putamen',
-  'pallidum',
-  'thalamus',
-  'dlpfc',
-  'ofc',
-  'acc',
-  'insula',
-] as const
+/** The model a deck shows when it names no other. */
+export const DEFAULT_MODEL = 'builtin:brain'
+export const MODEL_PATTERN = /^(builtin|uploaded):[A-Za-z0-9_-]{1,64}$/
+
+/** Who may open a deck from its link, besides its owner and editors. */
+export type LinkAccess = 'none' | 'view' | 'copy'
+export const LINK_ACCESS: readonly LinkAccess[] = ['none', 'view', 'copy']
+
+/** A deck's card: what My decks lists, and who may do what with the deck. */
+export interface DeckCard {
+  id: string
+  title: string
+  ownerUid: string
+  ownerEmail: string
+  /** Everyone besides the owner who may edit, lower case. */
+  editorEmails: string[]
+  linkAccess: LinkAccess
+  model: string
+  trashed: boolean
+  createdAt: number
+  /** When anyone last saved a change to the deck, in milliseconds. */
+  editedAt: number
+}
+
+/** The card fields people may change. */
+export type CardChange = Partial<Pick<DeckCard, 'title' | 'editorEmails' | 'linkAccess' | 'trashed'>>
+
+const EMAIL_PATTERN = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/
+
+export const normalizeEmail = (email: string) => email.trim().toLowerCase()
+
+export const isEmail = (email: string) => email.length <= LIMITS.emailLength && EMAIL_PATTERN.test(email)
 
 export type PartKind = 'section' | 'box'
 
@@ -103,12 +135,50 @@ export function parsePartKey(key: string): { kind: PartKind; id: string } {
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high)
 
+/** Unique ids from a list, as many as `max`. */
+function idList(value: unknown, max: number): string[] {
+  if (!Array.isArray(value)) return []
+  const ids = value.filter((id): id is string => typeof id === 'string' && ID_PATTERN.test(id))
+  return [...new Set(ids)].slice(0, max)
+}
+
+/** A finite number rounded to 4 places, or undefined. */
+const tidy = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 10_000) / 10_000 : undefined
+
+function cleanPose(raw: unknown): CameraPose | undefined {
+  if (!isRecord(raw)) return undefined
+  const yaw = tidy(raw.yaw)
+  const pitch = tidy(raw.pitch)
+  if (yaw === undefined || pitch === undefined || Math.abs(yaw) > 100 || Math.abs(pitch) > 100) return undefined
+  const pose: CameraPose = { yaw, pitch }
+  const distance = tidy(raw.distance)
+  if (distance !== undefined && distance > 0 && distance < 1000) pose.distance = distance
+  return pose
+}
+
 /**
- * A slide's focus as it is saved: the regions and circuits it lights. A hand-set camera pose is
- * only ever written in code (no slide or screen sets one), so it is not saved.
+ * A slide's focus as it is saved: the parts and paths it lights, and its camera view if it has its
+ * own. Decks saved before models became pluggable call parts "regions" and paths "circuits".
  */
-function cleanFocus(focus: SlideSpec['focus']): SlideSpec['focus'] {
-  return { regions: [...focus.regions], circuits: [...focus.circuits] }
+function cleanFocus(focus: unknown): Focus {
+  const raw = isRecord(focus) ? focus : {}
+  const clean: Focus = {
+    parts: idList(raw.parts ?? raw.regions, LIMITS.partsPerSlide),
+    paths: idList(raw.paths ?? raw.circuits, LIMITS.pathsPerSlide),
+  }
+  const pose = cleanPose(raw.pose)
+  if (pose) clean.pose = pose
+  return clean
+}
+
+const poseToStored = (pose?: CameraPose) =>
+  pose ? [pose.yaw, pose.pitch, ...(pose.distance !== undefined ? [pose.distance] : [])].join(',') : ''
+
+function poseFromStored(value: unknown): CameraPose | undefined {
+  if (typeof value !== 'string' || !value) return undefined
+  const [yaw, pitch, distance] = value.split(',').map(Number)
+  return cleanPose({ yaw, pitch, distance })
 }
 
 const CURSOR_EFFECTS: readonly string[] = ['part', 'ripple', 'off']
@@ -119,7 +189,11 @@ const PARTICLE_STYLES: readonly string[] = ['plain', 'sparkle']
  * options, and the slide's own look only where it picked one.
  */
 function cleanSlide(slide: SlideSpec): SlideSpec {
-  const clean: SlideSpec = { id: slide.id, title: slide.title, focus: cleanFocus(slide.focus) }
+  const clean: SlideSpec = {
+    id: String(slide.id),
+    title: typeof slide.title === 'string' ? slide.title : '',
+    focus: cleanFocus(slide.focus),
+  }
   if (slide.side === 'left') clean.side = 'left'
   if ((BACKDROP_THEMES as readonly unknown[]).includes(slide.backdrop)) clean.backdrop = slide.backdrop
   if (CURSOR_EFFECTS.includes(slide.cursorEffect as string)) clean.cursorEffect = slide.cursorEffect
@@ -147,10 +221,12 @@ export function sectionToData(section: Section): SectionData {
 interface StoredSlides {
   slideIds: string[]
   slideTitles: string[]
-  /** The regions each slide lights, comma separated. */
-  slideRegions: string[]
-  /** 'cstc' or ''. */
-  slideCircuits: string[]
+  /** The model parts each slide lights, comma separated. */
+  slideParts: string[]
+  /** The model paths each slide traces, comma separated. */
+  slidePaths: string[]
+  /** Each slide's own camera view as "yaw,pitch[,distance]", or ''. Left out when no slide has one. */
+  slideViews?: string[]
   /** 'left' or '', for the brain's side. Left out when every slide has the brain on the right. */
   slideSides?: string[]
   /** Each slide's own backdrop, or '' to use the section's. Left out when no slide has its own. */
@@ -173,9 +249,11 @@ function slidesToStored(slides: SlideSpec[]): StoredSlides {
   const stored: StoredSlides = {
     slideIds: slides.map((slide) => slide.id),
     slideTitles: slides.map((slide) => slide.title),
-    slideRegions: slides.map((slide) => slide.focus.regions.join(',')),
-    slideCircuits: slides.map((slide) => slide.focus.circuits.join(',')),
+    slideParts: slides.map((slide) => slide.focus.parts.join(',')),
+    slidePaths: slides.map((slide) => slide.focus.paths.join(',')),
   }
+  if (slides.some((slide) => slide.focus.pose))
+    stored.slideViews = slides.map((slide) => poseToStored(slide.focus.pose))
   for (const [field, list] of OPTIONAL_SLIDE_LISTS) {
     if (slides.some((slide) => slide[field])) stored[list] = slides.map((slide) => slide[field] ?? '')
   }
@@ -183,8 +261,10 @@ function slidesToStored(slides: SlideSpec[]): StoredSlides {
 }
 
 function slidesFromStored(raw: Record<string, unknown>): SlideSpec[] | null {
-  const { slideIds, slideTitles, slideRegions, slideCircuits } = raw
-  if (![slideIds, slideTitles, slideRegions, slideCircuits].every(Array.isArray)) return null
+  const { slideIds, slideTitles, slideParts, slidePaths } = raw
+  if (![slideIds, slideTitles, slideParts, slidePaths].every(Array.isArray)) return null
+  const views = Array.isArray(raw.slideViews) ? (raw.slideViews as unknown[]) : []
+  const split = (list: unknown, i: number) => String((list as unknown[])[i] ?? '').split(',')
   const optional = (list: string) => (Array.isArray(raw[list]) ? (raw[list] as unknown[]) : [])
   const [sides, backdrops, cursors, particles] = OPTIONAL_SLIDE_LISTS.map(([, list]) => optional(list))
   const ids = slideIds as unknown[]
@@ -192,14 +272,7 @@ function slidesFromStored(raw: Record<string, unknown>): SlideSpec[] | null {
     const slide: SlideSpec = {
       id: String(id),
       title: String((slideTitles as unknown[])[i] ?? ''),
-      focus: {
-        regions: String((slideRegions as unknown[])[i] ?? '')
-          .split(',')
-          .filter((region): region is SlideSpec['focus']['regions'][number] =>
-            (REGION_IDS as readonly string[]).includes(region),
-          ),
-        circuits: String((slideCircuits as unknown[])[i] ?? '') === 'cstc' ? ['cstc'] : [],
-      },
+      focus: cleanFocus({ parts: split(slideParts, i), paths: split(slidePaths, i), pose: poseFromStored(views[i]) }),
     }
     if (sides[i] === 'left') slide.side = 'left'
     if ((BACKDROP_THEMES as readonly unknown[]).includes(backdrops[i])) slide.backdrop = backdrops[i] as BackdropTheme
@@ -236,7 +309,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 function readSection(raw: Record<string, unknown>): SectionData | null {
   if (typeof raw.title !== 'string') return null
   if (!(BACKDROP_THEMES as readonly unknown[]).includes(raw.backdrop)) return null
-  const slides = Array.isArray(raw.slides) ? (raw.slides as SlideSpec[]).map(cleanSlide) : slidesFromStored(raw)
+  const slides = Array.isArray(raw.slides)
+    ? (raw.slides as unknown[]).filter(isRecord).map((slide) => cleanSlide(slide as unknown as SlideSpec))
+    : slidesFromStored(raw)
   if (!slides) return null
   const section: SectionData = { title: raw.title, backdrop: raw.backdrop as BackdropTheme, slides }
   if (raw.cursorEffect === 'ripple' || raw.cursorEffect === 'off') section.cursorEffect = raw.cursorEffect
@@ -254,20 +329,22 @@ export function sectionFromDoc(raw: unknown): SectionData | null {
 export function boxFromDoc(raw: unknown): BoxData | null {
   if (!isRecord(raw) || raw.deleted === true) return null
   if (typeof raw.slide !== 'string' || typeof raw.text !== 'string') return null
-  if (typeof raw.x !== 'number' || typeof raw.y !== 'number') return null
+  if (!Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return null
+  const pick = <T extends string>(value: unknown, options: readonly T[], fallback: T): T =>
+    options.includes(value as T) ? (value as T) : fallback
   const box: BoxData = {
     slide: raw.slide,
     text: raw.text,
-    x: raw.x,
-    y: raw.y,
-    style: raw.style as BoxData['style'],
-    color: raw.color as BoxData['color'],
-    look: raw.look as BoxData['look'],
+    x: raw.x as number,
+    y: raw.y as number,
+    style: pick(raw.style, ['title', 'heading', 'body', 'small'], 'body'),
+    color: pick(raw.color, ['white', 'grey', 'black'], 'white'),
+    look: pick(raw.look, ['clear', 'frosted'], 'clear'),
   }
   if (typeof raw.sizes === 'string' && raw.sizes) box.sizes = raw.sizes
   if (typeof raw.colors === 'string' && raw.colors) box.colors = raw.colors
-  if (typeof raw.width === 'number') box.width = raw.width
-  if (typeof raw.height === 'number') box.height = raw.height
+  if (Number.isFinite(raw.width)) box.width = raw.width as number
+  if (Number.isFinite(raw.height)) box.height = raw.height as number
   return box
 }
 
@@ -309,7 +386,7 @@ function emptyPart(kind: PartKind): PartData {
     ? {
         title: 'Removed section',
         backdrop: 'blue',
-        slides: [{ id: 'removed', title: '', focus: { regions: [], circuits: [] } }],
+        slides: [{ id: 'removed', title: '', focus: { parts: [], paths: [] } }],
       }
     : { slide: 'removed', text: '', x: 0, y: 0, style: 'body', color: 'white', look: 'clear' }
 }
@@ -366,26 +443,29 @@ export function encodeSnapshot(snapshot: DeckSnapshot): string {
 
 export function decodeSnapshot(json: string): DeckSnapshot | null {
   try {
-    const raw = JSON.parse(json) as unknown
-    if (!isRecord(raw) || !Array.isArray(raw.sectionOrder) || !isRecord(raw.sections) || !isRecord(raw.boxes))
-      return null
-    const sections: Record<string, SectionData> = {}
-    for (const [id, value] of Object.entries(raw.sections)) {
-      const section = sectionFromDoc(value)
-      if (section && ID_PATTERN.test(id)) sections[id] = section
-    }
-    const boxes: Record<string, BoxData> = {}
-    for (const [id, value] of Object.entries(raw.boxes)) {
-      const box = boxFromDoc(value)
-      if (box && ID_PATTERN.test(id)) boxes[id] = box
-    }
-    const sectionOrder = (raw.sectionOrder as unknown[]).filter(
-      (id): id is string => typeof id === 'string' && id in sections,
-    )
-    return { sectionOrder, sections, boxes }
+    return readSnapshot(JSON.parse(json) as unknown)
   } catch {
     return null
   }
+}
+
+/** Reads a whole deck from parsed JSON, keeping only valid sections and boxes. */
+export function readSnapshot(raw: unknown): DeckSnapshot | null {
+  if (!isRecord(raw) || !Array.isArray(raw.sectionOrder) || !isRecord(raw.sections) || !isRecord(raw.boxes)) return null
+  const sections: Record<string, SectionData> = {}
+  for (const [id, value] of Object.entries(raw.sections)) {
+    const section = sectionFromDoc(value)
+    if (section && ID_PATTERN.test(id)) sections[id] = section
+  }
+  const boxes: Record<string, BoxData> = {}
+  for (const [id, value] of Object.entries(raw.boxes)) {
+    const box = boxFromDoc(value)
+    if (box && ID_PATTERN.test(id)) boxes[id] = box
+  }
+  const sectionOrder = (raw.sectionOrder as unknown[]).filter(
+    (id, i, all): id is string => typeof id === 'string' && Object.hasOwn(sections, id) && all.indexOf(id) === i,
+  )
+  return { sectionOrder, sections, boxes }
 }
 
 /** The deck in the app's own shape, in section order. */
@@ -406,4 +486,64 @@ export function deckToSnapshot(sections: Section[], boxes: TextBox[]): DeckSnaps
     if (box.text.trim()) snapshot.boxes[box.id] = boxToData(box)
   }
   return snapshot
+}
+
+const millisOf = (value: unknown) => {
+  const time = value as { toMillis?: () => number } | null
+  return typeof time?.toMillis === 'function' ? time.toMillis() : typeof value === 'number' ? value : 0
+}
+
+/** Reads a deck card document, or null if it is not one. */
+export function cardFromDoc(id: string, raw: unknown): DeckCard | null {
+  if (!isRecord(raw) || typeof raw.title !== 'string' || typeof raw.ownerUid !== 'string') return null
+  const editorEmails = Array.isArray(raw.editorEmails)
+    ? raw.editorEmails.filter((email): email is string => typeof email === 'string')
+    : []
+  return {
+    id,
+    title: raw.title,
+    ownerUid: raw.ownerUid,
+    ownerEmail: typeof raw.ownerEmail === 'string' ? raw.ownerEmail : '',
+    editorEmails,
+    linkAccess: LINK_ACCESS.includes(raw.linkAccess as LinkAccess) ? (raw.linkAccess as LinkAccess) : 'none',
+    model: typeof raw.model === 'string' && MODEL_PATTERN.test(raw.model) ? raw.model : DEFAULT_MODEL,
+    trashed: raw.trashed === true,
+    createdAt: millisOf(raw.createdAt),
+    editedAt: millisOf(raw.editedAt),
+  }
+}
+
+/** A deck title as stored: trimmed, on one line, and within the limit. */
+export function cleanTitle(title: string, fallback = 'Untitled deck'): string {
+  const clean = title.replace(/\s+/g, ' ').trim().slice(0, LIMITS.titleLength)
+  return clean || fallback
+}
+
+/** What the signed-in person may do with a deck. */
+export function roleIn(
+  card: DeckCard,
+  user: { uid: string; email: string | null } | null,
+): 'owner' | 'editor' | 'viewer' {
+  if (user && card.ownerUid === user.uid) return 'owner'
+  if (user?.email && card.editorEmails.includes(normalizeEmail(user.email))) return 'editor'
+  return 'viewer'
+}
+
+/**
+ * Why a whole deck cannot be saved, in words for the person importing or copying it, or null if it
+ * is fine. Checks everything the rules check, so a deck that passes here saves.
+ */
+export function snapshotProblem(snapshot: DeckSnapshot): string | null {
+  if (snapshot.sectionOrder.length === 0) return 'The deck has no sections.'
+  if (snapshot.sectionOrder.length > LIMITS.sections) return `A deck can have up to ${LIMITS.sections} sections.`
+  if (Object.keys(snapshot.boxes).length > LIMITS.boxes) return `A deck can have up to ${LIMITS.boxes} text boxes.`
+  for (const id of snapshot.sectionOrder) {
+    const problem = partProblem('section', snapshot.sections[id])
+    if (problem) return problem
+  }
+  for (const box of Object.values(snapshot.boxes)) {
+    const problem = partProblem('box', box)
+    if (problem) return problem
+  }
+  return null
 }

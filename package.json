@@ -1,5 +1,5 @@
 {
-  "name": "anxiety-presentation",
+  "name": "deck-studio",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -12,7 +12,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-anxiety-deck \"vitest run --config vitest.rules.config.ts\"",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-decks \"vitest run --config vitest.rules.config.ts\"",
     "emulators": "node tools/emulators.mjs",
     "dev:emulators": "vite --mode emulators"
   },
@@ -22,6 +22,7 @@
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@react-three/postprocessing": "^3.2.2",
+    "fflate": "^0.8.3",
     "firebase": "^13.2.0",
     "maath": "^0.10.8",
     "motion": "^14.9.1",

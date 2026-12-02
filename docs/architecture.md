@@ -1,13 +1,16 @@
 # Architecture
 
-The deck is a single-page React application. A WebGL stage draws the brain and backdrop, a DOM layer on top holds
-the slide text and editing tools, and an optional sync layer keeps the deck in step with Cloud Firestore.
+The app is a single-page React application. A WebGL stage draws the model and backdrop, a DOM layer on top holds the
+home screen or the open deck's slide text and editing tools, and a sync layer keeps each open deck in step with
+Cloud Firestore.
 
 ## Layers
 
 ```text
 ┌───────────────────────────────────────────────┐
-│  Dialogs: password, conflicts, version history │  src/deck/PasswordGate.tsx, SyncDialogs.tsx
+│  Dialogs: sharing, conflicts, version history │  src/app/ShareDialog.tsx, src/deck/SyncDialogs.tsx
+├───────────────────────────────────────────────┤
+│  Home screen (My decks) or deck bar + notices │  src/app/HomeScreen.tsx, src/app/DeckScreen.tsx
 ├───────────────────────────────────────────────┤
 │  Snow overlay (2D canvas, Red & Green only)    │  src/deck/SnowCover.tsx
 ├───────────────────────────────────────────────┤
@@ -15,7 +18,7 @@ the slide text and editing tools, and an optional sync layer keeps the deck in s
 ├───────────────────────────────────────────────┤
 │  Text layer: one layer per slide, text boxes   │  src/deck/TextLayer.tsx, TextBox.tsx
 ├───────────────────────────────────────────────┤
-│  WebGL stage: brain model, backdrop, effects   │  src/stage/
+│  WebGL stage: model, backdrop, effects         │  src/stage/
 └───────────────────────────────────────────────┘
 ```
 
@@ -25,37 +28,49 @@ tablets the window's inner size follows the pinch zoom and the on-screen keyboar
 
 ## Modules
 
-| Module       | Responsibility                                                                                                                                                                                                                                                                               |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/stage/` | React Three Fiber scene. `BrainModel` frames and highlights regions; `Backdrop` draws the backdrop and particle field; `materials` implements the glass shell; `useStageGestures` and `gestures` handle turning, pinching, swiping and double taps; `focusStore` holds what the stage shows. |
-| `src/brain/` | The brain structures and circuits the app can highlight, with names matching nodes in `brain.glb`, and the camera framing for any combination of them.                                                                                                                                       |
-| `src/data/`  | Built-in content: the seed sections, slides and text boxes, and the definitions of slide looks.                                                                                                                                                                                              |
-| `src/deck/`  | The deck store (`deckStore`, Zustand with local persistence), text formatting (`format`, `editable`), text boxes and their layer, the toolbar, keyboard shortcuts and the snow overlay.                                                                                                      |
-| `src/sync/`  | Cloud sync: the storage schema, the transport-agnostic sync engine, three-way merge, the Firestore transport, Firebase initialisation and the save status.                                                                                                                                   |
+| Module       | Responsibility                                                                                                                                                                                                                                    |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/`   | Routing (`/` is the home screen, `/d/{deckId}` a deck), the home screen, the deck screen and its bar, the share and title dialogs, and Google sign-in.                                                                                            |
+| `src/stage/` | React Three Fiber scene. `BrainModel` frames and highlights parts; `Backdrop` draws the backdrop and particle field; `materials` implements the glass shell; `useStageGestures` and `gestures` handle turning, pinching, swiping and double taps. |
+| `src/brain/` | The built-in brain model: its parts and paths, with names matching nodes in `brain.glb`, and the camera framing for any combination of them.                                                                                                      |
+| `src/data/`  | Slide look settings and `blankDeck`, the starting content of a new deck.                                                                                                                                                                          |
+| `src/deck/`  | The open deck's store (`deckStore`, Zustand), text formatting (`format`, `editable`), text boxes and their layer, the toolbar, keyboard shortcuts and the snow overlay.                                                                           |
+| `src/sync/`  | Sign-in and the open deck (`cloudSync`, `session`), the deck library (`library`), the storage schema, the transport-agnostic sync engine, three-way merge, the Firestore transport, deck files and save status.                                   |
 
-`main.tsx` mounts the stage, the text layer, the input controls and the snow overlay. Firebase and the sync code
-load in a separate chunk after the first paint, and only when the `VITE_FIREBASE_*` variables are set.
+`main.tsx` mounts the stage and either the home screen or the deck screen. Firebase and the sync code load in
+separate chunks after the first paint, and only when the `VITE_FIREBASE_*` variables are set.
 
 ## Data model
 
-The deck is stored as plain data in Cloud Firestore. It is public by design, so it is not encrypted; HTTPS protects
-it in transit and Google encrypts it at rest.
+Decks are stored as plain data in Cloud Firestore. HTTPS protects them in transit and Google encrypts them at rest.
 
-| Path                                    | Contents                                                 |
-| --------------------------------------- | -------------------------------------------------------- |
-| `presentations/{deckId}`                | Index: section order, text box ids, snapshot bookkeeping |
-| `presentations/{deckId}/sections/{id}`  | One section and its slides                               |
-| `presentations/{deckId}/boxes/{id}`     | One text box                                             |
-| `presentations/{deckId}/versions/{seq}` | Append-only snapshots of the whole deck                  |
+| Path                            | Contents                                                                                 |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `decks/{deckId}`                | Card: title, owner (uid and email), editor emails, link access, model, trash flag, times |
+| `decks/{deckId}/index/main`     | Index: section order, text box ids, snapshot bookkeeping                                 |
+| `decks/{deckId}/sections/{id}`  | One section and its slides                                                               |
+| `decks/{deckId}/boxes/{id}`     | One text box                                                                             |
+| `decks/{deckId}/versions/{seq}` | Append-only snapshots of the whole deck                                                  |
 
-Every document carries `schemaVersion`, `revision`, `updatedAt` (server time) and `updatedBy`. Removing a section
-or box writes it again with `deleted: true`; nothing is ever deleted. The schema and its limits are defined in
-`src/sync/schema.ts` and enforced by `firestore.rules`, so the two must change together. A build refuses to save to
-a deck stored in a schema version it does not know.
+Deck ids are 20 random characters, since a shared deck can be opened by anyone with its link. Every document carries
+`schemaVersion` (3), `revision`, `updatedAt` (server time) and `updatedBy`. Removing a section or box writes it
+again with `deleted: true`, and deleting a deck sets `trashed`; nothing is ever deleted. The schema and its limits
+are defined in `src/sync/schema.ts` and enforced by `firestore.rules`, so the two must change together.
+
+A new deck (blank, imported or copied) is written by `library.createDeck`: the card, then every part, then the index,
+in one batch for decks of up to about 450 parts.
+
+### Models
+
+A slide's focus names the model's **parts** to light up and **paths** (ordered loops of parts) to trace, by id, plus
+an optional camera view. The card's `model` field says which model the ids belong to: `builtin:brain` today, whose
+parts are the brain regions and whose one path is the CSTC loop (`src/brain/regions.ts`). Ids a model does not know
+are ignored, so a deck always opens. Importing models of your own (`uploaded:{id}`) is planned: each will list the
+named parts in its file, and the same slide format will apply.
 
 ## Sync and conflict handling
 
-`src/sync/engine.ts` keeps the local deck and Firestore in step, one part (section or text box) at a time. It has no
+`src/sync/engine.ts` keeps the open deck and Firestore in step, one part (section or text box) at a time. It has no
 dependency on Firebase or React, so the unit tests run it against a fake server.
 
 1. **Independent saves.** Each part saves on its own, debounced, with at most one save in flight per part.
@@ -68,27 +83,45 @@ dependency on Firebase or React, so the unit tests run it against a fake server.
 5. **History.** About every five minutes of editing, a snapshot of the whole deck is appended to `versions/`.
    Restoring a snapshot writes every affected part as a new revision.
 
+`cloudSync.openDeck` follows the deck's card, starts the engine once the card shows the deck can be read, and makes
+it writable for the owner and editors. Signing in or out applies the new rights at once. If the deck stops being
+readable, the engine stops, and it starts afresh if access returns. The engine never creates a deck: one with no
+index shows a notice instead.
+
+## Deck files
+
+A `.deck` file is a zip archive (written with fflate) holding `deck.json`: the format and its version, the app,
+title, model, export time, schema version and the whole deck as a snapshot. A later version will add the deck's
+model file beside it. `deckFile.decodeDeckFile` also reads the plain JSON backups written by the earlier single-deck
+version of the app, converting brain regions and circuits into parts and paths. Every import is checked against the
+same limits as the rules, and always becomes a new deck.
+
 ## Security
 
-`firestore.rules` enforces, for every write:
+`firestore.rules` enforces, for every request:
 
-- only the shared editor account, pinned by UID, may write;
-- documents contain exactly the expected fields, within size limits;
-- `updatedBy` is the signed-in account and `updatedAt` is the server time;
-- `revision` increases by exactly one;
-- no document is ever deleted;
-- anyone may read a document, but only the editor may list a collection, and only `versions/`;
-- versions can only be added, at most one every few minutes, and never changed.
+- a deck's **owner** and its **editors** (Google accounts with a verified email in `editorEmails`) may read it and
+  write its slides, index and versions;
+- **anyone** may read a deck's card and slides one document at a time when its link access is `view` or `copy`,
+  unless it is in the Trash, but never its versions;
+- people may list only their own decks and those shared with them, through exactly those two queries;
+- a new deck's card must name the signed-in person as owner; only the owner may change sharing, the trash flag or
+  anything else on the card, and editors may only rename the deck;
+- documents contain exactly the expected fields, within size limits; `updatedBy` is the signed-in account,
+  `updatedAt` is the server time and `revision` increases by exactly one;
+- versions can only be added, at most one every few minutes, and never changed;
+- nothing is ever deleted.
 
-Editors sign in with the shared team password as the editor account, using session persistence, so a sign-in ends
-when the tab closes. App Check with reCAPTCHA Enterprise keeps other clients from using the project's APIs.
-Firebase Hosting serves strict security headers and a Content-Security-Policy in report-only mode (`firebase.json`).
+Sign-in uses Google and stays signed in until the person signs out. App Check with reCAPTCHA Enterprise keeps other
+clients from using the project's APIs. Firebase Hosting serves strict security headers and a Content-Security-Policy
+in report-only mode (`firebase.json`).
 
 ## Testing
 
-- **Unit tests** (Vitest, `src/**/*.test.ts`): the sync engine, merging, the storage schema, text formatting, box
-  resizing, gestures and the deck store.
+- **Unit tests** (Vitest, `src/**/*.test.ts`): the sync engine, merging, the storage schema, deck files, routing,
+  text formatting, box resizing, gestures and the deck store.
 - **Rules tests** (`tests/rules/`): the security rules, run against the Firestore emulator under a `demo-` project
-  id, which cannot reach a real project.
+  id, which cannot reach a real project. They cover owners, editors, strangers, unverified accounts and signed-out
+  visitors against every kind of link access.
 - **CI** (`.github/workflows/ci.yml`) runs lint, format check, typecheck, unit tests, rules tests and a production
   build on every pull request and every push to `main`.

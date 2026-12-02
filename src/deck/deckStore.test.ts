@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 // No cloud in unit tests, whatever the local .env sets up.
 vi.stubEnv('VITE_FIREBASE_API_KEY', '')
-vi.stubEnv('VITE_EDITOR_EMAIL', '')
 
 // The store saves to localStorage, which Node does not have.
 const saved = new Map<string, string>()
@@ -18,10 +17,36 @@ globalThis.localStorage = {
 }
 
 const { STARTER_TEXT, placeNewBox, shownTextFormat, useDeck } = await import('./deckStore')
-const { MEDICATION_SLIDES } = await import('../data/medications')
-const { ALL_SEED_BOXES, SEED_SECTIONS } = await import('../data/sections')
+const { blankDeck } = await import('../data/sections')
 const { getAllSlides, goToSection, goToSlide, stepSlide } = await import('./slides')
 const { useStage } = await import('../stage/focusStore')
+
+type Section = import('../data/sections').Section
+
+/**
+ * A deck to test with: 9 sections, the first with one slide, the second with two and the rest with
+ * three, all on the blue backdrop. Slide ids are "<section>-<slide>".
+ */
+const SECTIONS: Section[] = Array.from({ length: 9 }, (_, s) => ({
+  id: `sec-${s + 1}`,
+  title: `Section ${s + 1}`,
+  backdrop: 'blue',
+  slides: Array.from({ length: s === 0 ? 1 : s === 1 ? 2 : 3 }, (_, i) => ({
+    id: `${s + 1}-${i + 1}`,
+    title: `Slide ${s + 1}.${i + 1}`,
+    focus: { parts: [], paths: [] },
+  })),
+}))
+const SAMPLE_BOX = {
+  id: 'sample',
+  slide: '1-1',
+  text: 'Sample',
+  style: 'body',
+  color: 'white',
+  look: 'clear',
+  x: 0.05,
+  y: 0.3,
+} as const
 
 const deck = () => useDeck.getState()
 const only = () => {
@@ -32,17 +57,16 @@ const only = () => {
 beforeEach(() => {
   useDeck.setState({
     slide: '1-1',
-    sections: structuredClone(SEED_SECTIONS),
+    sections: structuredClone(SECTIONS),
     inputMode: true,
-    unlocked: false,
-    promptingPassword: false,
+    canEdit: true,
     selectedId: null,
     editingId: null,
     boxes: [],
     format: { style: 'body', color: 'white', look: 'clear' },
   })
   useStage.setState({
-    focus: { regions: [], circuits: [] },
+    focus: { parts: [], paths: [] },
     backdrop: 'blue',
     cursorEffect: 'part',
     particles: 'plain',
@@ -217,7 +241,7 @@ describe('what the browser keeps', () => {
   it('keeps only its own format for new boxes, since the deck itself lives in the cloud', () => {
     deck().addBox()
     deck().applyFormat({ style: 'heading' })
-    const stored = JSON.parse(localStorage.getItem('anxiety-presentation:deck')!).state
+    const stored = JSON.parse(localStorage.getItem('deck:format')!).state
     expect(stored).toEqual({ format: { style: 'heading', color: 'white', look: 'clear' } })
   })
 
@@ -239,18 +263,12 @@ describe('what the browser keeps', () => {
 })
 
 describe('presentation sections and backdrop themes', () => {
-  it('starts with all 9 outline sections in order', () => {
-    expect(SEED_SECTIONS.map((s) => s.title)).toEqual([
-      'Outline of Presentation',
-      'History',
-      'Epidemiology',
-      'Signs & Symptoms',
-      'DSM-5',
-      'Predisposing factors',
-      'Comorbidity',
-      'Medications',
-      'Milieu Management',
-    ])
+  it('starts a new deck with one section and a title slide that names it', () => {
+    const { sections, boxes } = blankDeck('Plant cells')
+    expect(sections).toHaveLength(1)
+    expect(sections[0].slides).toHaveLength(1)
+    expect(boxes.map((box) => box.text)).toContain('Plant cells')
+    expect(boxes.every((box) => box.slide === sections[0].slides[0].id)).toBe(true)
   })
 
   it('switches the stage backdrop when a section’s color is changed or navigated to', () => {
@@ -376,9 +394,9 @@ describe('presentation sections and backdrop themes', () => {
     // The slide's text moves across with it, kept on screen.
     useDeck.setState({
       boxes: [
-        { ...ALL_SEED_BOXES[0], id: 'a', slide: '2-1', x: 0.1 },
-        { ...ALL_SEED_BOXES[0], id: 'b', slide: '2-1', x: 0.7 },
-        { ...ALL_SEED_BOXES[0], id: 'c', slide: '1-1', x: 0.1 },
+        { ...SAMPLE_BOX, id: 'a', slide: '2-1', x: 0.1 },
+        { ...SAMPLE_BOX, id: 'b', slide: '2-1', x: 0.7 },
+        { ...SAMPLE_BOX, id: 'c', slide: '1-1', x: 0.1 },
       ],
     })
     deck().setSlideSide('2-1', 'left', 0.5)
@@ -437,23 +455,29 @@ describe('presentation sections and backdrop themes', () => {
     expect(getAllSlides().length).toBeGreaterThan(20)
   })
 
-  it('asks for the password before Input Mode, and says so when this build cannot edit', async () => {
+  it('opens Input mode only for someone who may edit, once the deck has loaded', async () => {
+    const { useSyncStatus } = await import('../sync/syncStatus')
     deck().setInputMode(false)
+    deck().setCanEdit(false)
     deck().requestInputMode()
     expect(deck().inputMode).toBe(false)
-    expect(deck().promptingPassword).toBe(true)
 
-    // No Firebase settings here, so there is no way in, and nothing falls back to a built-in password.
-    expect(await deck().unlockWithPassword('nursing2026')).toBe('unavailable')
-    expect(deck().unlocked).toBe(false)
+    deck().setCanEdit(true)
+    deck().requestInputMode()
     expect(deck().inputMode).toBe(false)
+
+    useSyncStatus.setState({
+      engine: { phase: 'ready', saving: false, conflicts: [], held: 0, problem: null, lastSavedAt: null },
+    })
+    deck().requestInputMode()
+    expect(deck().inputMode).toBe(true)
+    useSyncStatus.setState({ engine: null })
   })
 
-  it('leaves Input Mode when the editor session ends', () => {
-    useDeck.setState({ unlocked: true, inputMode: true })
+  it('leaves Input mode when the person may no longer edit', () => {
     deck().addBox()
-    deck().setUnlocked(false)
-    expect(deck().unlocked).toBe(false)
+    deck().setCanEdit(false)
+    expect(deck().canEdit).toBe(false)
     expect(deck().inputMode).toBe(false)
     expect(deck().editingId).toBeNull()
   })
@@ -471,7 +495,7 @@ describe('changes from the cloud', () => {
   } as const
 
   it('loads a whole deck, keeping the current slide and showing its backdrop', () => {
-    const sections = structuredClone(SEED_SECTIONS)
+    const sections = structuredClone(SECTIONS)
     sections[0].backdrop = 'purple'
     deck().replaceDeck({ sections, boxes: [{ id: 'cloud-1', ...remoteBox }] })
     expect(deck().boxes.map((b) => b.text)).toEqual(['From someone else'])
@@ -516,28 +540,29 @@ describe('changes from the cloud', () => {
   })
 })
 
-describe('the Medications section', () => {
-  it('gives every slide a unique id, a title and some text', () => {
-    const ids = MEDICATION_SLIDES.map((slide) => slide.id)
-    expect(new Set(ids).size).toBe(ids.length)
-    for (const slide of MEDICATION_SLIDES) {
-      expect(slide.title).toBeTruthy()
-      expect(slide.boxes.length).toBeGreaterThan(0)
-    }
+describe('opening and closing decks', () => {
+  it('starts with no deck open', () => {
+    const initial = useDeck.getInitialState()
+    expect(initial.sections).toEqual([])
+    expect(initial.boxes).toEqual([])
+    expect(initial.slide).toBe('')
+    expect(initial.canEdit).toBe(false)
   })
 
-  it('always labels the CSTC loop as a proposed model', () => {
-    const cstc = MEDICATION_SLIDES.find((slide) => slide.title.includes('CSTC'))!
-    expect(cstc.boxes.map((box) => box.text).join(' ')).toMatch(/proposed model/i)
+  it('empties the deck and puts the stage back to the whole model when a deck closes', () => {
+    deck().addBox()
+    goToSlide('2-1')
+    deck().setSectionBackdrop('sec-2', 'black')
+    useStage.getState().setFocus({ parts: ['amygdala'], paths: [] })
+    deck().resetDeck()
+    expect(deck()).toMatchObject({ sections: [], boxes: [], slide: '', inputMode: false, canEdit: false })
+    expect(useStage.getState()).toMatchObject({ focus: { parts: [], paths: [] }, backdrop: 'blue', side: 'right' })
   })
 
-  it('leaves the brain idle on buspirone, whose site of action is unknown', () => {
-    const buspirone = MEDICATION_SLIDES.find((slide) => slide.title === 'Buspirone')!
-    expect(buspirone.focus).toEqual({ regions: [], circuits: [] })
-  })
-
-  it('starts a new browser with every slide filled in across all sections', () => {
-    expect(useDeck.getInitialState().boxes).toEqual(ALL_SEED_BOXES)
-    expect(useDeck.getInitialState().sections).toEqual(SEED_SECTIONS)
+  it('loads a deck into an empty store, starting on its first slide', () => {
+    deck().resetDeck()
+    deck().replaceDeck(blankDeck('Engines'))
+    expect(deck().slide).toBe('slide-1')
+    expect(deck().boxes).toHaveLength(2)
   })
 })
