@@ -61,7 +61,10 @@ export interface DeckLists {
   shared: DeckCard[]
 }
 
-/** Follows the decks this person owns and the ones others share with them to edit. */
+/**
+ * Follows the decks this person owns and the ones others share with them to edit. A guest owns
+ * none, and has only the decks they redeemed an invite to.
+ */
 export function watchDecks(
   user: AuthUser,
   onDecks: (decks: DeckLists) => void,
@@ -70,33 +73,27 @@ export function watchDecks(
   const firebase = getFirebase()
   if (!firebase) return () => {}
   const decks = collection(firebase.db, 'decks')
-  let owned: DeckCard[] | null = null
-  let shared: DeckCard[] | null = user.email ? null : []
+  let owned: DeckCard[] | null = user.isGuest ? [] : null
+  let shared: DeckCard[] | null = user.email || user.isGuest ? null : []
   const send = () => {
     if (owned && shared) onDecks({ owned, shared: shared.filter((card) => card.ownerUid !== user.uid) })
   }
   const fail = (error: Error) => onError(error.message)
-  const stops = [
+  const follow = (filter: ReturnType<typeof where>, onCards: (cards: DeckCard[]) => void) =>
     onSnapshot(
-      query(decks, where('ownerUid', '==', user.uid)),
+      query(decks, filter),
       (snapshot) => {
-        owned = snapshot.docs.flatMap((d) => cardFromDoc(d.id, d.data()) ?? []).sort(byNewest)
+        onCards(snapshot.docs.flatMap((d) => cardFromDoc(d.id, d.data()) ?? []).sort(byNewest))
         send()
       },
       fail,
-    ),
-  ]
-  if (user.email) {
-    stops.push(
-      onSnapshot(
-        query(decks, where('editorEmails', 'array-contains', user.email)),
-        (snapshot) => {
-          shared = snapshot.docs.flatMap((d) => cardFromDoc(d.id, d.data()) ?? []).sort(byNewest)
-          send()
-        },
-        fail,
-      ),
     )
+  const stops: (() => void)[] = []
+  if (user.isGuest) {
+    stops.push(follow(where('guestUids', 'array-contains', user.uid), (cards) => (shared = cards)))
+  } else {
+    stops.push(follow(where('ownerUid', '==', user.uid), (cards) => (owned = cards)))
+    if (user.email) stops.push(follow(where('editorEmails', 'array-contains', user.email), (cards) => (shared = cards)))
   }
   send()
   return () => stops.forEach((stop) => stop())

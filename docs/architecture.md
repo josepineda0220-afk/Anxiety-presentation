@@ -37,7 +37,7 @@ stays on one line and swipes sideways, or `wrap`. Desktop styles never depend on
 
 | Module       | Responsibility                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/`   | Routing (`/` is the home screen, `/d/{deckId}` a deck), the home screen (its rocket scene and deck menus in `src/app/home/`), the deck screen and its bar, the share and title dialogs, and Google sign-in.                                                                                                                                                                               |
+| `src/app/`   | Routing (`/` is the home screen, `/d/{deckId}` a deck, `/join` a guest invite), the join screen, the home screen (its rocket scene and deck menus in `src/app/home/`), the deck screen and its bar, the share and title dialogs, and Google sign-in.                                                                                                                                      |
 | `src/stage/` | React Three Fiber scene. `BrainModel` draws the brain and `UploadedModel` an imported model, both moved by `useModelMotion` (framing, idle turn, turning by hand, pulling apart, side shift); `Backdrop` draws the backdrop and particle field; `materials` implements the glass shell and the glow; `useStageGestures` and `gestures` handle turning, pinching, swiping and double taps. |
 | `src/brain/` | The built-in brain model: its parts and paths, with names matching nodes in `brain.glb`, and `planFocus`, the camera framing for any combination of a model's parts.                                                                                                                                                                                                                      |
 | `src/model/` | What any model offers slides (`catalog`), the open deck's model and its file (`modelStore`), and reading an imported glTF file and its parts (`gltfParts`).                                                                                                                                                                                                                               |
@@ -61,6 +61,9 @@ Decks are stored as plain data in Cloud Firestore. HTTPS protects them in transi
 | `decks/{deckId}/versions/{seq}`         | Append-only snapshots of the whole deck                                                  |
 | `decks/{deckId}/models/{id}`            | A model's parts: ids, names in the file, the names and glow colours people gave them     |
 | `decks/{deckId}/models/{id}/chunks/{n}` | An imported model's glTF file, in pieces of up to 900 KB, written once                   |
+| `decks/{deckId}/invites/{id}`           | A guest invite: label, who made it, when it expires                                      |
+| `decks/{deckId}/inviteSecrets/{id}`     | The invite's salt and salted password hash; once used, who used it. Never readable       |
+| `decks/{deckId}/guests/{uid}`           | A guest, and the invite they joined with                                                 |
 
 Deck ids are 20 random characters, since a shared deck can be opened by anyone with its link. Every document carries
 `schemaVersion` (3), `revision`, `updatedAt` (server time) and `updatedBy`. Removing a section or box writes it
@@ -122,24 +125,55 @@ same limits as the rules, and always becomes a new deck.
 
 `firestore.rules` enforces, for every request:
 
-- a deck's **owner** and its **editors** (Google accounts with a verified email in `editorEmails`) may read it and
-  write its slides, index and versions;
+- a deck's **owner**, its **editors** (Google accounts with a verified email in `editorEmails`) and its **guests**
+  (anonymous accounts in `guestUids`) may read it and write its slides, index and versions;
 - **anyone** may read a deck's card and slides one document at a time when its link access is `view` or `copy`,
   unless it is in the Trash, but never its versions;
 - people may list only their own decks and those shared with them, through exactly those two queries;
-- a new deck's card must name the signed-in person as owner; only the owner may change sharing, the trash flag or
-  anything else on the card, and editors may only rename the deck and switch its model, to the brain or to a model
-  the deck already holds;
+- a new deck's card must name the signed-in person as owner, who must have a verified email, so guests can never
+  make (or copy) a deck; only the owner may change sharing, the trash flag or anything else on the card, and
+  editors and guests may only rename the deck and switch its model, to the brain or to a model the deck already
+  holds;
 - an imported model's pieces can only be written before its record, and its record only once its last piece is
   there; after that, only the names and colours of its parts can change;
 - documents contain exactly the expected fields, within size limits; `updatedBy` is the signed-in account,
   `updatedAt` is the server time and `revision` increases by exactly one;
 - versions can only be added, at most one every few minutes, and never changed;
-- nothing is ever deleted.
+- nothing is ever deleted, except invites and guests, by the deck's owner.
 
-Sign-in uses Google and stays signed in until the person signs out. App Check with reCAPTCHA Enterprise keeps other
-clients from using the project's APIs. Firebase Hosting serves strict security headers and a Content-Security-Policy
-in report-only mode (`firebase.json`).
+### Guest invites
+
+People without a Google account can edit a deck they are invited to (`src/sync/invites.ts`,
+`src/sync/inviteCode.ts`). There is no server, so the password is checked by the rules themselves:
+
+1. The owner's browser makes an invite id and a password: 16 random Crockford base-32 characters (80 bits). It
+   stores `SHA-256(salt + ":" + password)` with a random salt in `inviteSecrets/{id}`, and shows the link
+   (`/join#<deckId>.<inviteId>`) and the password once. Neither is kept.
+2. The guest opens the link, signs in anonymously and enters the password. One batch sets `redeemedBy` and the
+   password (`proof`) on the secret, creates `guests/{uid}` and appends their uid to the card's `guestUids`.
+3. The rules allow that batch only if `hashing.sha256(salt + ":" + proof)` equals the stored hash, the invite is
+   unused and unexpired, the deck is not in the Trash, the caller is anonymous, and all three writes are present.
+
+Why the password cannot leak:
+
+- It is never in the source, the bundle, `.env`, a URL, browser storage, the app's state stores or a log. It lives
+  in the owner's dialog until closed and in the guest's input until sent. The modules that handle it may not call
+  `console` (eslint).
+- No client can read `inviteSecrets`, not even the owner. After use, the stored `proof` opens nothing, since an
+  invite works once. A fast hash is safe here because the password is random and long, not chosen by a person.
+- The link carries ids after the `#`, which browsers never send to a server or in a Referer header, and the
+  password travels separately.
+- A wrong password, an expired, used or cancelled invite all fail with the same permission error and the same
+  message, so failures reveal nothing. Guessing needs the deck id, the invite id and the 80-bit password; App
+  Check enforcement keeps scripts from trying at scale.
+- There is no server or AI component to ask for a password, and nothing readable holds one, so there is nothing
+  for a prompt injection or a curious reader of the code or database to extract. Deck text and labels render as
+  React text, never HTML, and the Content-Security-Policy is enforced, which keeps an injected script from reading
+  the password while it is typed.
+
+Sign-in uses Google (or, for guests, an anonymous account) and stays signed in until the person signs out. App
+Check with reCAPTCHA Enterprise keeps other clients from using the project's APIs. Firebase Hosting serves strict
+security headers and an enforced Content-Security-Policy (`firebase.json`).
 
 ## Testing
 
@@ -147,6 +181,7 @@ in report-only mode (`firebase.json`).
   text formatting, box resizing, gestures and the deck store.
 - **Rules tests** (`tests/rules/`): the security rules, run against the Firestore emulator under a `demo-` project
   id, which cannot reach a real project. They cover owners, editors, strangers, unverified accounts and signed-out
-  visitors against every kind of link access.
+  visitors against every kind of link access, and guests: redeeming invites (right and wrong passwords, expiry,
+  reuse, cancellation, partial batches), that no one can read an invite's secret, and what guests may change.
 - **CI** (`.github/workflows/ci.yml`) runs lint, format check, typecheck, unit tests, rules tests and a production
   build on every pull request and every push to `main`.

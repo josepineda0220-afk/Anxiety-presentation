@@ -1,22 +1,30 @@
 /**
  * Which screen shows, from the address bar: `/` is the home screen (My decks) and `/d/{deckId}`
- * opens a deck. `?view=<slide id>` still picks the slide a deck opens on. Firebase Hosting serves
- * index.html for every path, so these addresses work when opened directly.
+ * opens a deck. `?view=<slide id>` still picks the slide a deck opens on. `/join#<deckId>.<inviteId>`
+ * is a guest invite; the part after # never reaches a server, and the password is never in it.
+ * Firebase Hosting serves index.html for every path, so these addresses work when opened directly.
  */
 import { create } from 'zustand'
+import { parseInviteFragment } from '../sync/inviteCode'
 
-export type Route = { name: 'home' } | { name: 'deck'; deckId: string; view: string | null }
+export type Route =
+  | { name: 'home' }
+  | { name: 'deck'; deckId: string; view: string | null }
+  | { name: 'join'; invite: { deckId: string; inviteId: string } | null }
 
 const DECK_PATH = /^\/d\/([A-Za-z0-9_-]{1,64})\/?$/
+const JOIN_PATH = /^\/join\/?$/
 
-export function parseRoute(path: string, search = ''): Route {
+export function parseRoute(path: string, search = '', hash = ''): Route {
+  if (JOIN_PATH.test(path)) return { name: 'join', invite: parseInviteFragment(hash) }
   const match = DECK_PATH.exec(path)
   if (!match) return { name: 'home' }
   return { name: 'deck', deckId: match[1], view: new URLSearchParams(search).get('view') }
 }
 
 export function routePath(route: Route): string {
-  return route.name === 'deck' ? `/d/${route.deckId}` : '/'
+  if (route.name === 'deck') return `/d/${route.deckId}`
+  return route.name === 'join' ? '/join' : '/'
 }
 
 /** The full link to a deck, for sharing. */
@@ -27,18 +35,23 @@ interface RouteState {
 }
 
 export const useRoute = create<RouteState>(() => ({
-  route: typeof location === 'undefined' ? { name: 'home' } : parseRoute(location.pathname, location.search),
+  route:
+    typeof location === 'undefined' ? { name: 'home' } : parseRoute(location.pathname, location.search, location.hash),
 }))
 
-/** Shows another screen and adds it to the browser's history, so Back returns. */
-export function navigate(route: Route) {
+/**
+ * Shows another screen and adds it to the browser's history, so Back returns. With `replace`, it
+ * takes the current entry's place instead, as after a guest joins: Back doesn't lead to the invite.
+ */
+export function navigate(route: Route, { replace = false } = {}) {
   const path = routePath(route)
-  if (path !== location.pathname) history.pushState(null, '', path)
+  if (replace) history.replaceState(null, '', path)
+  else if (path !== location.pathname) history.pushState(null, '', path)
   useRoute.setState({ route })
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () =>
-    useRoute.setState({ route: parseRoute(location.pathname, location.search) }),
+    useRoute.setState({ route: parseRoute(location.pathname, location.search, location.hash) }),
   )
 }

@@ -212,6 +212,31 @@
   font-weight: 600;
 }
 
+/* Guest invites: the join screen, and the password shown once to the owner. */
+.join-screen {
+  background: #010103;
+}
+
+.join-form {
+  width: 100%;
+}
+
+.join-code,
+.invite-code {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+}
+
+.invite-code {
+  font-size: 18px;
+}
+
+.share-warning {
+  margin: 8px 0 0;
+  color: #fde68a;
+  font-size: 12.5px;
+}
+
 @media (max-width: 560px) {
   .deck-bar-title {
     display: none;

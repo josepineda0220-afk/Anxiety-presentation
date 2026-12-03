@@ -38,6 +38,11 @@ export default defineConfig([
     },
   },
   {
+    // Guest invite passwords pass through these files. No logging at all, so one can't end up in a log.
+    files: ['src/sync/inviteCode.ts', 'src/sync/invites.ts', 'src/app/JoinScreen.tsx', 'src/app/GuestInvites.tsx'],
+    rules: { 'no-console': 'error' },
+  },
+  {
     // Tools, tests and config files run in Node.
     files: ['tools/**', 'tests/**', '*.{js,ts}'],
     languageOptions: { globals: globals.node },

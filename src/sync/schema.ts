@@ -9,6 +9,9 @@
  *   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
  *   decks/{deckId}/models/{modelId}  a model's parts: their names and glow colours
  *   decks/{deckId}/models/{modelId}/chunks/{n}   an imported model's file, in pieces, never changed
+ *   decks/{deckId}/invites/{id}        an invite for a guest: its label and expiry
+ *   decks/{deckId}/inviteSecrets/{id}  its salted password hash, which nobody can read
+ *   decks/{deckId}/guests/{uid}        a guest who joined with an invite
  *
  * Each section and each box is its own document with its own revision, so edits to different parts
  * never collide. Removing a part writes it again with `deleted: true`, since nothing may be deleted.
@@ -49,6 +52,9 @@ export const LIMITS = {
   pathsPerSlide: 10,
   /** People besides the owner who may edit a deck. */
   editors: 20,
+  /** Guests without a Google account who may edit a deck, and the characters in what they're called. */
+  guests: 20,
+  guestLabelLength: 40,
   emailLength: 254,
   /** Parts one model can have. A model with more pieces is grouped into fewer, larger parts. */
   modelParts: 300,
@@ -82,6 +88,8 @@ export interface DeckCard {
   ownerEmail: string
   /** Everyone besides the owner who may edit, lower case. */
   editorEmails: string[]
+  /** The anonymous accounts of guests who joined with an invite. */
+  guestUids: string[]
   linkAccess: LinkAccess
   model: string
   trashed: boolean
@@ -609,12 +617,16 @@ export function cardFromDoc(id: string, raw: unknown): DeckCard | null {
   const editorEmails = Array.isArray(raw.editorEmails)
     ? raw.editorEmails.filter((email): email is string => typeof email === 'string')
     : []
+  const guestUids = Array.isArray(raw.guestUids)
+    ? raw.guestUids.filter((uid): uid is string => typeof uid === 'string')
+    : []
   return {
     id,
     title: raw.title,
     ownerUid: raw.ownerUid,
     ownerEmail: typeof raw.ownerEmail === 'string' ? raw.ownerEmail : '',
     editorEmails,
+    guestUids,
     linkAccess: LINK_ACCESS.includes(raw.linkAccess as LinkAccess) ? (raw.linkAccess as LinkAccess) : 'none',
     model: typeof raw.model === 'string' && MODEL_PATTERN.test(raw.model) ? raw.model : DEFAULT_MODEL,
     trashed: raw.trashed === true,
@@ -633,9 +645,10 @@ export function cleanTitle(title: string, fallback = 'Untitled deck'): string {
 export function roleIn(
   card: DeckCard,
   user: { uid: string; email: string | null } | null,
-): 'owner' | 'editor' | 'viewer' {
+): 'owner' | 'editor' | 'guest' | 'viewer' {
   if (user && card.ownerUid === user.uid) return 'owner'
   if (user?.email && card.editorEmails.includes(normalizeEmail(user.email))) return 'editor'
+  if (user && card.guestUids.includes(user.uid)) return 'guest'
   return 'viewer'
 }
 

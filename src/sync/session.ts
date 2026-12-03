@@ -13,11 +13,11 @@ export type AuthStatus = 'loading' | 'signedOut' | 'signedIn' | 'unavailable'
  * - loading: waiting for the deck's card
  * - ready: the card is here (the slides may still be loading; see syncStatus)
  * - missing: no deck has this id
- * - denied: the deck is private and the person is not its owner or an editor, or is signed out
+ * - denied: the deck is private and the person is not its owner, an editor or a guest, or is signed out
  */
 export type DeckStatus = 'idle' | 'loading' | 'ready' | 'missing' | 'denied' | 'error'
 
-export type DeckRole = 'owner' | 'editor' | 'viewer'
+export type DeckRole = 'owner' | 'editor' | 'guest' | 'viewer'
 
 interface SessionState {
   auth: AuthStatus

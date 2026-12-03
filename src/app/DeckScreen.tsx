@@ -16,7 +16,7 @@ import { ShareDialog } from './ShareDialog'
 import { SignInButton } from './SignInButton'
 import './app.css'
 
-/** One deck, presented and (for its owner and editors) edited. */
+/** One deck, presented and (for its owner, editors and guests) edited. */
 export function DeckScreen({ deckId, view }: { deckId: string; view: string | null }) {
   useEffect(() => {
     let close = () => {}
@@ -80,7 +80,10 @@ function DeckBar() {
   const [problem, setProblem] = useState<string | null>(null)
 
   const member = role !== 'viewer'
-  const mayCopy = member || card?.linkAccess === 'copy'
+  const guest = useSession((s) => !!s.user?.isGuest)
+  const mayExport = member || card?.linkAccess === 'copy'
+  // A copy is a new deck, which guests can't make.
+  const mayCopy = mayExport && !guest
 
   const run = async (label: string, work: () => Promise<void>) => {
     setBusy(label)
@@ -120,7 +123,7 @@ function DeckBar() {
           Make a copy
         </button>
       )}
-      {card && mayCopy && ready && (
+      {card && mayExport && ready && (
         <button
           type="button"
           className="deck-bar-button"
@@ -150,6 +153,7 @@ function DeckNotice() {
   const status = useSession((s) => s.deckStatus)
   const auth = useSession((s) => s.auth)
   const email = useSession((s) => s.user?.email)
+  const guest = useSession((s) => !!s.user?.isGuest)
   const problem = useSession((s) => s.deckProblem)
   const trashed = useSession((s) => s.card?.trashed)
   const phase = useSyncStatus((s) => s.engine?.phase)
@@ -164,6 +168,12 @@ function DeckNotice() {
       <Notice title="Sign in to open this deck">
         If the deck was shared with you, sign in with that Google account. If it still doesn’t open, check the link.
         <SignInButton />
+      </Notice>
+    )
+  } else if (status === 'denied' && guest) {
+    body = (
+      <Notice title="Can’t open this deck">
+        Your guest access to it has ended, or the link is wrong. Ask the owner for a new invite.
       </Notice>
     )
   } else if (status === 'denied') {

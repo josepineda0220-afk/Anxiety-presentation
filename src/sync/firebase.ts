@@ -8,6 +8,7 @@ import {
   indexedDBLocalPersistence,
   initializeAuth,
   onAuthStateChanged,
+  signInAnonymously,
   signInWithPopup,
   signOut,
   type Auth,
@@ -73,6 +74,11 @@ export interface AuthUser {
   email: string | null
   name: string
   photoUrl: string | null
+  /**
+   * An anonymous account, made to redeem a guest invite. Guests can edit the decks they were
+   * invited to and nothing else: without a verified email the rules let them create nothing.
+   */
+  isGuest: boolean
 }
 
 /** Signs in with a Google account, in a popup. */
@@ -94,6 +100,24 @@ export async function signInWithGoogle(): Promise<SignInResult> {
   }
 }
 
+/**
+ * Signs in as a guest: an anonymous account, kept on this device like any sign-in. It has no
+ * access to anything until it redeems an invite (see invites.ts).
+ */
+export async function signInAsGuest(): Promise<SignInResult> {
+  const firebase = getFirebase()
+  if (!firebase) return 'unavailable'
+  if (firebase.auth.currentUser?.isAnonymous) return 'ok'
+  try {
+    await signInAnonymously(firebase.auth)
+    return 'ok'
+  } catch (error) {
+    const code = (error as { code?: string }).code ?? ''
+    if (code === 'auth/network-request-failed') return 'offline'
+    return 'unavailable'
+  }
+}
+
 export async function signOutUser(): Promise<void> {
   const firebase = getFirebase()
   if (firebase?.auth.currentUser) await signOut(firebase.auth)
@@ -111,8 +135,9 @@ export function watchUser(onChange: (user: AuthUser | null) => void): () => void
       user && {
         uid: user.uid,
         email: user.email && user.emailVerified ? user.email.toLowerCase() : null,
-        name: user.displayName || user.email || 'Signed in',
+        name: user.isAnonymous ? 'Guest' : user.displayName || user.email || 'Signed in',
         photoUrl: user.photoURL,
+        isGuest: user.isAnonymous,
       },
     ),
   )

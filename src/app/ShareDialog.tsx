@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react'
 import { Dialog } from '../deck/Dialog'
 import { LIMITS, isEmail, normalizeEmail, type DeckCard, type LinkAccess } from '../sync/schema'
 import { loadLibrary } from './cloud'
+import { GuestInvites } from './GuestInvites'
 import { deckLink } from './route'
 
 const LINK_OPTIONS: { value: LinkAccess; label: string; hint: string }[] = [
-  { value: 'none', label: 'Off', hint: 'Only you and the people above can open the deck.' },
+  { value: 'none', label: 'Off', hint: 'Only you, your editors and your guests can open the deck.' },
   { value: 'view', label: 'View only', hint: 'Anyone with the link can watch the deck. Nobody needs to sign in.' },
   {
     value: 'copy',
@@ -15,8 +16,9 @@ const LINK_OPTIONS: { value: LinkAccess; label: string; hint: string }[] = [
 ]
 
 /**
- * Who a deck is shared with: a group who edit it together, and what anyone with its link may do.
- * Only the owner changes these; editors see them.
+ * Who a deck is shared with: a group who edit it together (by Google account, or as guests with an
+ * invite), and what anyone with its link may do. Only the owner changes these; editors and guests
+ * see them.
  */
 export function ShareDialog({ card, isOwner, onClose }: { card: DeckCard; isOwner: boolean; onClose: () => void }) {
   const [email, setEmail] = useState('')
@@ -111,6 +113,8 @@ export function ShareDialog({ card, isOwner, onClose }: { card: DeckCard; isOwne
         )}
       </section>
 
+      <GuestInvites card={card} isOwner={isOwner} />
+
       <section className="share-section">
         <h3 className="share-heading">Anyone with the link</h3>
         <div className="share-options" role="radiogroup" aria-label="Anyone with the link">
@@ -144,7 +148,7 @@ export function ShareDialog({ card, isOwner, onClose }: { card: DeckCard; isOwne
           </button>
         </div>
         {card.linkAccess === 'none' && (
-          <p className="history-meta">The link only opens for you and your editors while this is Off.</p>
+          <p className="history-meta">The link only opens for you, your editors and your guests while this is Off.</p>
         )}
       </section>
 

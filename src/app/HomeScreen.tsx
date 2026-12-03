@@ -183,12 +183,23 @@ function AccountChip({ launched }: { launched: boolean }) {
 
   if (auth === 'signedIn' && user) {
     const name = user.name?.split(' ')[0] || user.email || 'Account'
+    // A guest's account lives only on this device: once they leave, it can't be signed back into.
     return (
       <PopMenu
         className={className}
         label="Account"
-        heading={user.email ?? user.name ?? undefined}
-        items={[{ label: 'Sign out', onSelect: () => void loadCloud().then((m) => m.signOut()) }]}
+        heading={
+          user.isGuest
+            ? 'Guest on this device. Leaving ends your access; you’d need a new invite.'
+            : (user.email ?? user.name ?? undefined)
+        }
+        items={[
+          {
+            label: user.isGuest ? 'Leave' : 'Sign out',
+            danger: user.isGuest,
+            onSelect: () => void loadCloud().then((m) => m.signOut()),
+          },
+        ]}
       >
         {user.photoUrl ? (
           <img className="account-photo" src={user.photoUrl} alt="" referrerPolicy="no-referrer" />
@@ -261,6 +272,8 @@ function DeckLibrary({
   onGone: (deckId: string) => void
 }) {
   const user = useSession((s) => s.user)
+  // Guests edit the decks they were invited to, and make, import and copy nothing.
+  const guest = !!user?.isGuest
   const [actionProblem, setProblem] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -304,28 +317,30 @@ function DeckLibrary({
 
   return (
     <>
-      <div className="decks-actions">
-        <button type="button" className="ghost-pill" disabled={!!busy} onClick={() => setDialog({ kind: 'new' })}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          New deck
-        </button>
-        <button type="button" className="ghost-pill" disabled={!!busy} onClick={() => fileInput.current?.click()}>
-          Import
-        </button>
-        <input
-          ref={fileInput}
-          type="file"
-          accept={DECK_FILE_ACCEPT}
-          hidden
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            if (file) void importFile(file)
-          }}
-        />
-      </div>
+      {!guest && (
+        <div className="decks-actions">
+          <button type="button" className="ghost-pill" disabled={!!busy} onClick={() => setDialog({ kind: 'new' })}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            New deck
+          </button>
+          <button type="button" className="ghost-pill" disabled={!!busy} onClick={() => fileInput.current?.click()}>
+            Import
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            accept={DECK_FILE_ACCEPT}
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void importFile(file)
+            }}
+          />
+        </div>
+      )}
 
       {busy ? (
         <p className="decks-hint" role="status">
@@ -348,7 +363,12 @@ function DeckLibrary({
       {!decks && !problem && <p className="decks-hint">Loading your decks…</p>}
       {decks && (
         <div className="decks-scroll">
-          {owned.length === 0 && <p className="decks-hint">No decks yet. Make a new one, or import a .deck file.</p>}
+          {guest && shared.length === 0 && (
+            <p className="decks-hint">No decks here. Open an invite link to join one.</p>
+          )}
+          {!guest && owned.length === 0 && (
+            <p className="decks-hint">No decks yet. Make a new one, or import a .deck file.</p>
+          )}
           {owned.length > 0 && (
             <ul className="deck-items">
               {owned.map((card) => (
@@ -399,11 +419,15 @@ function DeckLibrary({
                     actions={[
                       { label: 'Sharing', onSelect: () => setDialog({ kind: 'share', deckId: card.id }) },
                       { label: 'Export', disabled: !!busy, onSelect: () => void exportDeck(card) },
-                      {
-                        label: 'Make a copy',
-                        disabled: !!busy,
-                        onSelect: () => void copy(card, 'Copied. Your copy is in your decks.'),
-                      },
+                      ...(guest
+                        ? []
+                        : [
+                            {
+                              label: 'Make a copy',
+                              disabled: !!busy,
+                              onSelect: () => void copy(card, 'Copied. Your copy is in your decks.'),
+                            },
+                          ]),
                     ]}
                   />
                 ))}
@@ -518,6 +542,7 @@ function DeckItem({
 
   const sharing = [
     card.editorEmails.length > 0 && `${card.editorEmails.length} editor${card.editorEmails.length === 1 ? '' : 's'}`,
+    card.guestUids.length > 0 && `${card.guestUids.length} guest${card.guestUids.length === 1 ? '' : 's'}`,
     card.linkAccess === 'view' && 'link: view',
     card.linkAccess === 'copy' && 'link: view & copy',
   ].filter(Boolean)

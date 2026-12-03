@@ -3,7 +3,14 @@ rules_version = '2';
 // Every deck has an owner, who may share it with a group of editors (by Google account email) and
 // let anyone with its link view it or copy it. Nobody may list or query decks except to find their
 // own and those shared with them. Every write must have exactly the expected fields and raise
-// `revision` by exactly 1, and nothing may ever be deleted: a deleted deck goes to the Trash.
+// `revision` by exactly 1, and nothing may ever be deleted: a deleted deck goes to the Trash. The
+// only deletions are the owner's, of invites and guests.
+//
+// People without a Google account can edit as guests. The owner makes an invite: a link, and a
+// one-time password made in the owner's browser. Only a salted SHA-256 hash of the password is
+// stored, in inviteSecrets, which no one can ever read. A guest signs in anonymously and redeems
+// the invite in one batch that marks it used and puts their uid on the card. Guests cannot create
+// decks, since that needs a verified email.
 //
 // Layout (src/sync/schema.ts mirrors every limit below):
 //   decks/{deckId}                   card: title, owner, editors, link sharing, model, trash
@@ -11,6 +18,9 @@ rules_version = '2';
 //   decks/{deckId}/sections/{id}     one section and its slides
 //   decks/{deckId}/boxes/{id}        one text box
 //   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
+//   decks/{deckId}/invites/{id}      an invite's label and expiry, for the deck's members to see
+//   decks/{deckId}/inviteSecrets/{id}  an invite's salted password hash: never readable
+//   decks/{deckId}/guests/{uid}      a guest, and the invite they joined with
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -31,8 +41,17 @@ service cloud.firestore {
       return signedInEmail() != '' && signedInEmail() in card.editorEmails;
     }
 
+    // Guests are named by the uid of the anonymous account they redeemed an invite with.
+    function isGuestOf(card) {
+      return request.auth != null && request.auth.uid in card.get('guestUids', []);
+    }
+
     function isMemberOf(card) {
-      return isOwnerOf(card) || isEditorOf(card);
+      return isOwnerOf(card) || isEditorOf(card) || isGuestOf(card);
+    }
+
+    function isAnonymous() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous';
     }
 
     // Owners and editors may read their decks; anyone may read one shared by link, unless it is in
@@ -43,6 +62,18 @@ service cloud.firestore {
 
     function cardPath(deckId) {
       return /databases/$(database)/documents/decks/$(deckId);
+    }
+
+    function invitePath(deckId, inviteId) {
+      return /databases/$(database)/documents/decks/$(deckId)/invites/$(inviteId);
+    }
+
+    function secretPath(deckId, inviteId) {
+      return /databases/$(database)/documents/decks/$(deckId)/inviteSecrets/$(inviteId);
+    }
+
+    function guestPath(deckId, uid) {
+      return /databases/$(database)/documents/decks/$(deckId)/guests/$(uid);
     }
 
     function mayReadDeck(deckId) {
@@ -105,7 +136,7 @@ service cloud.firestore {
     function isValidCard(data) {
       return hasExactly(data,
           ['schemaVersion', 'revision', 'updatedAt', 'updatedBy', 'title', 'ownerUid', 'ownerEmail', 'editorEmails',
-            'linkAccess', 'model', 'trashed', 'createdAt', 'editedAt'], [])
+            'linkAccess', 'model', 'trashed', 'createdAt', 'editedAt'], ['guestUids'])
         && isStamped(data)
         && data.title is string
         && data.title.size() >= 1
@@ -114,6 +145,7 @@ service cloud.firestore {
         && data.ownerEmail is string
         && data.ownerEmail.size() <= 254
         && isEmailList(data.editorEmails)
+        && (!('guestUids' in data) || isIdList(data.guestUids, 20))
         && data.linkAccess in ['none', 'view', 'copy']
         && data.model is string
         && data.model.matches('(builtin|uploaded):[A-Za-z0-9_-]{1,64}')
@@ -123,17 +155,100 @@ service cloud.firestore {
         && (data.editedAt == request.time || (resource != null && data.editedAt == resource.data.editedAt));
     }
 
-    // Editors may rename a deck, mark it edited and choose its model; everything else on the card is
-    // the owner's. A deck can only be switched to an imported model the deck already holds.
+    // Editors and guests may rename a deck, mark it edited and choose its model; everything else on
+    // the card is the owner's, except that a guest adds themselves when they redeem an invite. The
+    // owner can remove guests but never add one. A deck can only be switched to an imported model
+    // the deck already holds.
     function isValidCardChange(deckId) {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
-      return changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editorEmails', 'linkAccess', 'trashed', 'editedAt', 'model'])
-        && (isOwnerOf(resource.data)
-          || (isEditorOf(resource.data) && !resource.data.trashed
-            && changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editedAt', 'model'])))
+      return changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editorEmails', 'linkAccess', 'trashed', 'editedAt', 'model', 'guestUids'])
+        && ((isOwnerOf(resource.data)
+            && resource.data.get('guestUids', []).hasAll(request.resource.data.get('guestUids', [])))
+          || ((isEditorOf(resource.data) || isGuestOf(resource.data)) && !resource.data.trashed
+            && changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editedAt', 'model']))
+          || (changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'guestUids']) && isJoining(deckId)))
         && (!changed.hasAny(['model'])
           || request.resource.data.model == 'builtin:brain'
           || hasModel(deckId, request.resource.data.model.split(':')[1]));
+    }
+
+    // ---- Guests and invites --------------------------------------------------------------------
+
+    // An invite is used up in the same batch as this request: it was unused before the batch and
+    // the caller's anonymous account redeemed it. The redemption itself (inviteSecrets, below) is
+    // where the password is checked, and a batch only goes through if every write in it is allowed.
+    function isRedeemedNowByMe(deckId, inviteId) {
+      return isAnonymous()
+        && get(secretPath(deckId, inviteId)).data.redeemedBy == null
+        && getAfter(secretPath(deckId, inviteId)).data.redeemedBy == request.auth.uid;
+    }
+
+    // A guest adds exactly their own uid to the card, once, with the invite they redeem in the batch.
+    function isJoining(deckId) {
+      let before = resource.data.get('guestUids', []);
+      return isAnonymous()
+        && !resource.data.trashed
+        && !(request.auth.uid in before)
+        && request.resource.data.guestUids == before.concat([request.auth.uid])
+        && isRedeemedNowByMe(deckId, getAfter(guestPath(deckId, request.auth.uid)).data.inviteId);
+    }
+
+    // What someone may call a guest: one line of up to 40 characters.
+    function isLabel(value) {
+      return value is string && value.matches('[^\\x00-\\x1f\\x7f]{1,40}');
+    }
+
+    function isValidExpiry(value) {
+      return value is timestamp && value > request.time && value <= request.time + duration.value(8, 'd');
+    }
+
+    function isValidInvite(data) {
+      return hasExactly(data, ['label', 'createdBy', 'createdAt', 'expiresAt'], [])
+        && isLabel(data.label)
+        && data.createdBy == request.auth.uid
+        && data.createdAt == request.time
+        && isValidExpiry(data.expiresAt);
+    }
+
+    // The hash is SHA-256 of the salt, a colon and the password, as src/sync/invites.ts makes it.
+    function isValidInviteSecret(data) {
+      return hasExactly(data, ['salt', 'hash', 'expiresAt', 'redeemedBy', 'redeemedAt'], [])
+        && data.salt is string
+        && data.salt.matches('[A-Za-z0-9_-]{22}')
+        && data.hash is bytes
+        && data.hash.size() == 32
+        && isValidExpiry(data.expiresAt)
+        && data.redeemedBy == null
+        && data.redeemedAt == null;
+    }
+
+    // Redeeming an invite: the password hashes to the stored hash, the invite is unused and
+    // unexpired, and the same batch records the guest and puts them on the card. A wrong password,
+    // a used or expired invite and a cancelled one are all refused alike, so a refusal says nothing.
+    function isRedeeming(deckId, inviteId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let card = getAfter(cardPath(deckId)).data;
+      return isAnonymous()
+        && before.redeemedBy == null
+        && request.time < before.expiresAt
+        && after.diff(before).affectedKeys().hasOnly(['redeemedBy', 'redeemedAt', 'proof'])
+        && after.redeemedBy == request.auth.uid
+        && after.redeemedAt == request.time
+        && after.proof is string
+        && after.proof.matches('[0-9A-HJKMNP-TV-Z]{16}')
+        && hashing.sha256(before.salt + ':' + after.proof) == before.hash
+        && getAfter(guestPath(deckId, request.auth.uid)).data.inviteId == inviteId
+        && request.auth.uid in card.get('guestUids', [])
+        && !card.trashed;
+    }
+
+    // What they are called is on the invite they joined with, which they can't read until they join.
+    function isValidGuest(deckId, data) {
+      return hasExactly(data, ['inviteId', 'joinedAt'], [])
+        && isId(data.inviteId)
+        && data.joinedAt == request.time
+        && isRedeemedNowByMe(deckId, data.inviteId);
     }
 
     // ---- The index document --------------------------------------------------------------------
@@ -330,8 +445,10 @@ service cloud.firestore {
       // Only the queries for one's own decks and the decks shared with one pass this.
       allow list: if request.auth != null
         && (resource.data.ownerUid == request.auth.uid
-          || (request.auth.token.email_verified == true && request.auth.token.email in resource.data.editorEmails));
-      allow create: if request.auth != null
+          || (request.auth.token.email_verified == true && request.auth.token.email in resource.data.editorEmails)
+          || request.auth.uid in resource.data.get('guestUids', []));
+      // Creating a deck needs a verified email, so guests (anonymous accounts) never can.
+      allow create: if signedInEmail() != ''
         && isId(deckId)
         && isValidCard(request.resource.data)
         && request.resource.data.ownerUid == request.auth.uid
@@ -343,6 +460,37 @@ service cloud.firestore {
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.ownerEmail == resource.data.ownerEmail
         && request.resource.data.createdAt == resource.data.createdAt;
+
+      match /invites/{inviteId} {
+        allow get, list: if isMemberOf(get(cardPath(deckId)).data);
+        // Written in one batch with its secret, which must name the same expiry.
+        allow create: if isOwnerOf(get(cardPath(deckId)).data)
+          && !get(cardPath(deckId)).data.trashed
+          && isId(inviteId)
+          && isValidInvite(request.resource.data)
+          && getAfter(secretPath(deckId, inviteId)).data.expiresAt == request.resource.data.expiresAt;
+        allow delete: if isOwnerOf(get(cardPath(deckId)).data);
+      }
+
+      // Never readable by anyone, the owner included: it holds the password's hash, and once the
+      // invite is used, the password that redeemed it (which can then open nothing).
+      match /inviteSecrets/{inviteId} {
+        allow get, list: if false;
+        allow create: if isOwnerOf(get(cardPath(deckId)).data)
+          && isId(inviteId)
+          && isValidInviteSecret(request.resource.data)
+          && getAfter(invitePath(deckId, inviteId)).data.expiresAt == request.resource.data.expiresAt;
+        allow update: if isRedeeming(deckId, inviteId);
+        allow delete: if isOwnerOf(get(cardPath(deckId)).data);
+      }
+
+      match /guests/{guestUid} {
+        allow get, list: if isMemberOf(get(cardPath(deckId)).data);
+        allow create: if isAnonymous()
+          && guestUid == request.auth.uid
+          && isValidGuest(deckId, request.resource.data);
+        allow delete: if isOwnerOf(get(cardPath(deckId)).data);
+      }
 
       match /index/{name} {
         allow get: if name == 'main' && mayReadDeck(deckId);

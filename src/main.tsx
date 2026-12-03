@@ -6,6 +6,7 @@ import '@fontsource/cormorant-garamond/500.css'
 import './styles.css'
 import { DeckScreen } from './app/DeckScreen'
 import { HomeScreen } from './app/HomeScreen'
+import { JoinScreen } from './app/JoinScreen'
 import { loadCloud } from './app/cloud'
 import { useRoute } from './app/route'
 import { BrainStage } from './stage/BrainStage'
@@ -39,6 +40,8 @@ function App() {
       <BrainStage paused={route.name !== 'deck'} />
       {route.name === 'deck' ? (
         <DeckScreen key={route.deckId} deckId={route.deckId} view={route.view} />
+      ) : route.name === 'join' ? (
+        <JoinScreen invite={route.invite} />
       ) : (
         <HomeScreen />
       )}

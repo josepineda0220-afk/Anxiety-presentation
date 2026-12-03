@@ -13,12 +13,14 @@ In the [Firebase console](https://console.firebase.google.com):
 3. **Firestore** (`console.firebase.google.com/project/<project-id>/firestore`): Create database, in production
    mode. The location cannot be changed later.
 4. **Authentication** (`…/project/<project-id>/authentication`): Get started → Sign-in method. Enable **Google**
-   and set the support email. Under Settings → Authorized domains, the project's `web.app` and `firebaseapp.com`
+   and set the support email. Enable **Anonymous** too: guests (people invited without a Google account) sign in
+   that way. An anonymous account can reach nothing until it redeems an invite. Under Settings → Authorized domains, the project's `web.app` and `firebaseapp.com`
    domains and `localhost` are listed by default. Add any custom domain.
 5. **App Check** (`…/project/<project-id>/appcheck`). Register the web app with **reCAPTCHA Enterprise**. In Google Cloud console →
    Security → reCAPTCHA, the key's allowed domains must include `<project-id>.web.app`,
    `<project-id>.firebaseapp.com` and `localhost`. Put the site key in `.env`. Turn on enforcement for Cloud
-   Firestore and Authentication once the deployed app works.
+   Firestore and Authentication once the deployed app works. **Enforcement is required once guest invites are in
+   use**: it keeps scripts from making anonymous accounts in bulk to guess invite passwords.
 6. Set the project id in `.firebaserc` (`"default"`), then deploy as described below.
 
 ## Configuration
@@ -65,6 +67,11 @@ npx firebase deploy --only hosting           # the app; builds first from .env
 **When a change touches both `firestore.rules` and the app, deploy the rules first.** New app versions may write
 fields that the old rules reject. Open the deployed app after each deploy and check that a deck opens and saves.
 
+The Content-Security-Policy in `firebase.json` is **enforced**, not report-only: it is what keeps an injected script
+from reading a guest's invite password as it is typed. After a deploy that changes what the app loads (a new
+Google endpoint, font or image host), open the browser console and check for `Content-Security-Policy` errors while
+signing in, opening a deck and joining with an invite.
+
 `index.html` is served with `Cache-Control: no-cache`, so a new deploy reaches every browser on its next load.
 Hashed assets under `/assets/` are cached for a year.
 
@@ -72,6 +79,16 @@ Hashed assets under `/assets/` are cached for a year.
 
 - **Signing in** uses Google accounts. Nobody needs an account to watch a deck shared by link.
 - **Editors** are named by email address in a deck's card, so a person can be invited before they first sign in.
+- **Guests** have no Google account. The owner makes an invite (a link and a one-time password) and sends the two
+  separately. The guest's anonymous account lives in their browser only; if they leave or clear the site's data,
+  they need a new invite. The owner can remove a guest at any time.
+- **Invite passwords are never stored or logged anywhere readable**, not even in the Firebase console in readable
+  form before use: only a salted SHA-256 hash, in `decks/{deckId}/inviteSecrets`, which the rules let no client
+  read. Never paste an invite password into an issue, a chat, a log or a tool; if one is exposed before use,
+  cancel the invite and make a new one.
+- **Retired secrets:** git history still holds the old shared edit password and encryption key from before
+  sign-in (`VITE_EDIT_PASSWORD`, `VITE_DECK_ENCRYPTION_KEY`, commit `5b6e0f0`). Nothing uses them now. Never reuse
+  them, anywhere.
 - **Deleted decks** stay in the owner's Trash and can be restored. The rules never delete documents; an owner who
   wants a deck gone for good can delete it in the Firebase console (Firestore → `decks` → the deck id), including
   its subcollections.
