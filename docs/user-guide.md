@@ -8,22 +8,22 @@ model.
 Sign in with Google on the home screen. **My decks** lists the decks you own, newest first, and **Shared with me**
 lists decks other people invited you to edit.
 
-| Task            | How                                                                                         |
-| --------------- | ------------------------------------------------------------------------------------------- |
-| Make a deck     | **New deck**, then give it a title. It starts with one title slide.                         |
-| Open a deck     | Select its title. Each deck has its own address, `/d/<id>`, which you can bookmark.         |
-| Rename a deck   | **Rename** (owners and editors)                                                             |
-| Copy a deck     | **Duplicate** for your own decks, **Make a copy** for shared ones. The copy is yours.       |
-| Delete a deck   | **Delete** moves it to the **Trash** at the bottom of the list. **Restore** brings it back. |
-| Download a deck | **Export** saves a `.deck` file                                                             |
-| Upload a deck   | **Import deck**, then choose a `.deck` file. It becomes a new deck in My decks.             |
+| Task            | How                                                                                                                                                                  |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Make a deck     | **New deck**, then give it a title. It starts with one title slide.                                                                                                  |
+| Open a deck     | Swipe its name to the right (or focus it and press Enter). The rocket launches and the deck opens. Each deck has its own address, `/d/<id>`, which you can bookmark. |
+| Rename a deck   | **Rename**, in the deck's **⋯** menu                                                                                                                                 |
+| Copy a deck     | **Duplicate** for your own decks, **Make a copy** for shared ones (both in the **⋯** menu). The copy is yours.                                                       |
+| Delete a deck   | **Delete** (in the **⋯** menu) moves it to the **Trash** at the bottom of the list. **Restore** brings it back.                                                      |
+| Download a deck | **Export**, in the **⋯** menu, saves a `.deck` file                                                                                                                  |
+| Upload a deck   | **Import**, then choose a `.deck` file. It becomes a new deck at the top of your decks.                                                                              |
 
 A `.deck` file holds the whole deck: sections, slides, text and looks. Importing never changes an existing deck. It
 always makes a new one, so a file can be imported by anyone, any number of times. Version history is not included.
 
 ## Sharing
 
-The owner shares a deck from **Share** (on the home screen, or top right in the deck):
+The owner shares a deck from **Share** (in the deck's **⋯** menu on the home screen, or top right in the deck):
 
 - **Group: people who can edit.** Add a Google email address. That person signs in with it, finds the deck under
   **Shared with me**, and edits it with you live. Editors can rename the deck but cannot change who it is shared
@@ -53,7 +53,7 @@ Presentation clickers that send `Page Up` and `Page Down` work without setup. A 
 ### Input mode
 
 Owners and editors select **Input mode** (bottom right, shown when the pointer moves) or press `I`. Viewers do not
-see it. Signing in lasts until you sign out on the home screen.
+see it. Signing in lasts until you sign out from your name at the top right of the home screen.
 
 The tools appear in three rows:
 

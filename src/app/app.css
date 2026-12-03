@@ -1,156 +1,7 @@
-/* Home screen, deck bar and sharing. Dialog pieces reuse the .password-* look from deck.css. */
-
-.home {
-  position: fixed;
-  inset: 0;
-  z-index: 4;
-  overflow: auto;
-  padding: max(24px, env(safe-area-inset-top)) 20px 40px;
-  -webkit-overflow-scrolling: touch;
-}
-
-.home-panel {
-  width: min(720px, 100%);
-  margin: 0 auto 0 max(0px, calc(18vw - 140px));
-  padding: 26px 26px 22px;
-  border: 1px solid rgb(255 255 255 / 14%);
-  border-radius: 22px;
-  background: linear-gradient(155deg, rgb(18 30 68 / 80%), rgb(10 18 42 / 88%));
-  box-shadow:
-    0 24px 64px rgb(0 0 0 / 45%),
-    inset 0 1px 0 rgb(255 255 255 / 12%);
-  color: var(--ink-white);
-  font:
-    400 14px/1.5 'Inter Variable',
-    system-ui,
-    sans-serif;
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
-}
-
-.home-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-
-.home-title {
-  margin: 0;
-  font-family: 'Instrument Serif', Georgia, serif;
-  font-size: 40px;
-  font-weight: 400;
-  letter-spacing: -0.01em;
-}
-
-.home-intro p {
-  margin: 0 0 18px;
-  color: var(--ink-grey);
-  font-size: 15px;
-}
-
-.user-chip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.user-chip img {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-}
-
-.user-name {
-  overflow: hidden;
-  color: var(--ink-grey);
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.home-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-
-.home-notice {
-  margin: 8px 0 0;
-  color: #a7f3d0;
-  font-size: 13px;
-}
-
-.deck-section {
-  margin-top: 22px;
-}
-
-.deck-section-title {
-  margin: 0 0 6px;
-  color: var(--ink-grey);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.deck-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.deck-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 14px;
-  padding: 12px 2px;
-  border-top: 1px solid rgb(255 255 255 / 10%);
-}
-
-.deck-row:first-child {
-  border-top: 0;
-}
-
-.deck-row-main {
-  display: flex;
-  flex: 1 1 220px;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.deck-row-title {
-  overflow: hidden;
-  color: var(--ink-white);
-  font-size: 16px;
-  font-weight: 600;
-  text-decoration: none;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-a.deck-row-title:focus-visible {
-  text-decoration: underline;
-}
+/* Sign-in, deck bar and sharing. Dialog pieces reuse the .password-* look from deck.css. The home screen is in home/home.css. */
 
 /* Hover only where there is a real pointer: on a touch screen it sticks after a tap. */
 @media (hover: hover) {
-  a.deck-row-title:hover {
-    text-decoration: underline;
-  }
-
-  .row-button:hover:not(:disabled),
-  .trash-toggle:hover {
-    background: rgb(255 255 255 / 16%);
-  }
-
   .deck-bar:hover {
     opacity: 1;
     transition-duration: 0.2s;
@@ -159,44 +10,6 @@ a.deck-row-title:focus-visible {
   .deck-bar-button:hover:not(:disabled) {
     background: rgb(40 56 100 / 80%);
   }
-}
-
-.deck-row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.row-button,
-.trash-toggle {
-  appearance: none;
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 8%);
-  color: var(--ink-white);
-  font:
-    500 12.5px/1 'Inter Variable',
-    system-ui,
-    sans-serif;
-  cursor: pointer;
-}
-
-.row-button:active:not(:disabled),
-.trash-toggle:active {
-  background: rgb(255 255 255 / 16%);
-}
-
-.row-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.trash-toggle {
-  margin-bottom: 4px;
-  background: none;
-  color: var(--ink-grey);
 }
 
 .sign-in {
@@ -400,19 +213,6 @@ a.deck-row-title:focus-visible {
 }
 
 @media (max-width: 560px) {
-  .home {
-    padding: max(12px, env(safe-area-inset-top)) 10px 24px;
-  }
-
-  .home-panel {
-    margin: 0;
-    padding: 20px 16px;
-  }
-
-  .home-title {
-    font-size: 32px;
-  }
-
   .deck-bar-title {
     display: none;
   }
@@ -430,17 +230,6 @@ a.deck-row-title:focus-visible {
     height: 40px;
     padding: 0 14px;
     font-size: 14px;
-  }
-
-  .row-button,
-  .trash-toggle {
-    height: 40px;
-    padding: 0 14px;
-    font-size: 14px;
-  }
-
-  .deck-row-title {
-    font-size: 17px;
   }
 }
 
@@ -469,9 +258,4 @@ html[data-fold='cover'] .deck-bar {
 
 html[data-fold='cover'] .deck-bar-title {
   display: none;
-}
-
-/* A folding phone, open: the home screen's card fills the width rather than sitting to one side. */
-html[data-fold='open'] .home-panel {
-  margin: 0 auto;
 }

@@ -47,10 +47,11 @@ function DeckModel() {
   return file?.modelId === modelId ? <UploadedModel modelId={modelId} bytes={file.bytes} /> : null
 }
 
-export function BrainStage() {
+export function BrainStage({ paused = false }: { paused?: boolean }) {
   return (
     <Canvas
       className="stage-canvas"
+      frameloop={paused ? 'never' : 'always'}
       dpr={[1, 2]}
       camera={{ fov: 26, position: [0, 0, 11], near: 0.5, far: 60 }}
       gl={{ antialias: false, powerPreference: 'high-performance', stencil: false }}

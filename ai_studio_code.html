@@ -1,0 +1,1755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Deck Explore — Cover Screen</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-deep: #040712;
+      --bg-mid: #0a1630;
+      --bg-glow: #142952;
+      --glass-bg: rgba(11, 20, 42, 0.72);
+      --glass-border: rgba(255, 255, 255, 0.1);
+      --text-primary: #f4f6fb;
+      --text-muted: rgba(216, 224, 242, 0.56);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-deep);
+      color: var(--text-primary);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* =========================================
+       SOLID DEEP ATMOSPHERIC BACKGROUND (NO PARTICLES)
+       ========================================= */
+    .stage {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse 72% 58% at 48% 82%, var(--bg-glow) 0%, var(--bg-mid) 46%, var(--bg-deep) 100%);
+    }
+
+    /* Subtle depth vignette & horizon grounding plane */
+    .stage::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 90% 22% at 50% 102%, rgba(2, 4, 10, 0.85) 0%, rgba(2, 4, 10, 0) 78%),
+        radial-gradient(ellipse 55% 45% at 78% 18%, rgba(28, 56, 110, 0.22) 0%, transparent 72%);
+    }
+
+    /* Exhaust light + smoke layers (canvas, redrawn every frame) */
+    .fx-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* Exhaust light is additive: it brightens the night scene instead of painting over it */
+    .fx-light {
+      mix-blend-mode: screen;
+    }
+
+    /* Full-screen vector stage for long flight trajectory */
+    .sky-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+      overflow: visible;
+    }
+
+    /* =========================================
+       COLLAPSIBLE DECKS MENU
+       ========================================= */
+    .decks-panel {
+      position: fixed;
+      top: clamp(18px, 3.6vh, 36px);
+      left: clamp(18px, 3.6vw, 44px);
+      width: min(326px, calc(100vw - 36px));
+      background: var(--glass-bg);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--glass-border);
+      border-radius: 22px;
+      box-shadow:
+        0 24px 60px rgba(0, 0, 0, 0.44),
+        inset 0 1px 0 rgba(255, 255, 255, 0.07);
+      z-index: 20;
+      transition:
+        width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+        border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.4s ease,
+        transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+      overflow: hidden;
+    }
+
+    .decks-panel.collapsed {
+      width: 148px;
+      border-radius: 999px;
+    }
+
+    .decks-panel.launched {
+      opacity: 0;
+      transform: translateY(-12px) scale(0.97);
+      pointer-events: none;
+    }
+
+    .decks-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 14px 14px 20px;
+      cursor: pointer;
+    }
+
+    .decks-panel.collapsed .decks-header {
+      padding: 9px 9px 9px 18px;
+    }
+
+    .decks-title-group {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+    }
+
+    .decks-title {
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-size: 28px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      line-height: 1;
+      color: #ffffff;
+    }
+
+    .decks-panel.collapsed .decks-title {
+      font-size: 23px;
+    }
+
+    .decks-count {
+      font-size: 10.5px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      transition: opacity 0.2s ease;
+    }
+
+    .decks-panel.collapsed .decks-count {
+      opacity: 0;
+      width: 0;
+      overflow: hidden;
+    }
+
+    .collapse-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(255, 255, 255, 0.8);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.2s ease;
+    }
+
+    .collapse-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .collapse-btn svg {
+      width: 13px;
+      height: 13px;
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .decks-panel.collapsed .collapse-btn svg {
+      transform: rotate(180deg);
+    }
+
+    .decks-body-wrap {
+      display: grid;
+      grid-template-rows: 1fr;
+      transition: grid-template-rows 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+      opacity: 1;
+    }
+
+    .decks-panel.collapsed .decks-body-wrap {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .decks-body {
+      overflow: hidden;
+    }
+
+    .decks-body-inner {
+      padding: 2px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .decks-hint {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      padding-left: 6px;
+    }
+
+    /* =========================================
+       SWIPEABLE PILL DECK BUTTON
+       ========================================= */
+    .deck-pill {
+      position: relative;
+      height: 50px;
+      width: 100%;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      overflow: hidden;
+      touch-action: none;
+      cursor: grab;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .deck-pill:hover {
+      border-color: rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    .deck-pill.dragging {
+      cursor: grabbing;
+      border-color: rgba(217, 132, 86, 0.5);
+    }
+
+    .deck-pill-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 50px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(217, 78, 52, 0.28) 0%, rgba(234, 179, 56, 0.36) 100%);
+      opacity: 0;
+      pointer-events: none;
+      will-change: width, opacity;
+    }
+
+    .deck-pill-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px 0 56px;
+      pointer-events: none;
+      will-change: opacity, transform;
+    }
+
+    .deck-name {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: #f2f5fc;
+      letter-spacing: -0.01em;
+    }
+
+    .deck-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .swipe-chevrons {
+      display: inline-flex;
+      align-items: center;
+      gap: 1px;
+      opacity: 0.7;
+    }
+
+    .swipe-chevrons span {
+      display: inline-block;
+      font-size: 13px;
+      line-height: 1;
+      animation: chevronPulse 2.1s ease-in-out infinite;
+    }
+
+    .swipe-chevrons span:nth-child(2) { animation-delay: 0.22s; }
+    .swipe-chevrons span:nth-child(3) { animation-delay: 0.44s; }
+
+    @keyframes chevronPulse {
+      0%, 100% { opacity: 0.22; transform: translateX(0); }
+      50% { opacity: 0.92; transform: translateX(2px); }
+    }
+
+    .deck-thumb {
+      position: relative;
+      z-index: 2;
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      background: #f5f7fb;
+      color: #081024;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
+      pointer-events: none;
+      will-change: transform;
+    }
+
+    .deck-thumb svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .deck-pill.dragging .deck-thumb {
+      box-shadow: 0 0 18px rgba(234, 179, 56, 0.45), 0 4px 14px rgba(0, 0, 0, 0.4);
+    }
+
+    /* Minimal Sign In chip */
+    .account-chip {
+      position: fixed;
+      top: clamp(20px, 3.8vh, 38px);
+      right: clamp(18px, 3.6vw, 40px);
+      height: 38px;
+      padding: 0 15px;
+      border-radius: 999px;
+      background: rgba(11, 20, 42, 0.54);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: rgba(244, 246, 251, 0.84);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      z-index: 20;
+      transition: background 0.2s ease, border-color 0.2s ease, opacity 0.4s ease;
+    }
+
+    .account-chip:hover {
+      background: rgba(22, 36, 70, 0.72);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    .account-chip.launched {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Subtle chick blink */
+    .chick-lid {
+      transform-origin: center;
+      animation: chickBlink 5.2s ease-in-out infinite;
+    }
+
+    @keyframes chickBlink {
+      0%, 93%, 100% { transform: scaleY(0); }
+      95.5%, 97.5% { transform: scaleY(1); }
+    }
+
+    /* =========================================
+       OPENED DECK VIEW (POST-LAUNCH)
+       ========================================= */
+    .deck-opened-view {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      padding: 28px;
+      text-align: center;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(16px);
+      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .deck-opened-view.visible {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+
+    .opened-badge {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #eab338;
+      background: rgba(234, 179, 56, 0.1);
+      border: 1px solid rgba(234, 179, 56, 0.25);
+      padding: 6px 14px;
+      border-radius: 999px;
+    }
+
+    .opened-title {
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-size: clamp(40px, 6vw, 62px);
+      font-weight: 500;
+      line-height: 1.05;
+      color: #ffffff;
+    }
+
+    .opened-sub {
+      max-width: 410px;
+      font-size: 14.5px;
+      line-height: 1.6;
+      color: var(--text-muted);
+    }
+
+    .back-home-btn {
+      margin-top: 8px;
+      height: 44px;
+      padding: 0 22px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+      font-size: 13.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      backdrop-filter: blur(12px);
+      transition: background 0.2s ease, transform 0.2s ease;
+    }
+
+    .back-home-btn:hover {
+      background: rgba(255, 255, 255, 0.16);
+      transform: translateY(-1px);
+    }
+
+    @media (max-width: 720px) {
+      .decks-panel {
+        width: calc(100vw - 32px);
+        left: 16px;
+        top: 16px;
+      }
+      .account-chip {
+        top: auto;
+        bottom: 16px;
+        right: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage">
+    <!-- Exhaust light on the pad & low haze (screen-blended, so it adds light) -->
+    <canvas class="fx-canvas fx-light" id="lightCanvas" aria-hidden="true"></canvas>
+    <!-- Exhaust smoke banked behind the rocket -->
+    <canvas class="fx-canvas" id="smokeBackCanvas" aria-hidden="true"></canvas>
+
+    <!-- Collapsible Decks Menu -->
+    <aside class="decks-panel" id="decksPanel" aria-label="Decks menu">
+      <div class="decks-header" id="decksHeader" role="button" tabindex="0" aria-expanded="true">
+        <div class="decks-title-group">
+          <h1 class="decks-title">Decks</h1>
+          <span class="decks-count">2 decks</span>
+        </div>
+        <button class="collapse-btn" id="collapseBtn" type="button" aria-label="Collapse menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="18 15 12 9 6 15"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <div class="decks-body-wrap">
+        <div class="decks-body">
+          <div class="decks-body-inner">
+            <p class="decks-hint">Swipe a deck pill to launch</p>
+
+            <div class="deck-pill" data-deck="Human Brain" data-slides="12 slides" role="slider" aria-label="Swipe to open Human Brain deck" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+              <div class="deck-pill-fill"></div>
+              <div class="deck-thumb">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 12h14"></path>
+                  <path d="m13 6 6 6-6 6"></path>
+                </svg>
+              </div>
+              <div class="deck-pill-label">
+                <span class="deck-name">Human Brain</span>
+                <span class="deck-meta">
+                  12 slides
+                  <span class="swipe-chevrons" aria-hidden="true"><span>›</span><span>›</span><span>›</span></span>
+                </span>
+              </div>
+            </div>
+
+            <div class="deck-pill" data-deck="Solar System" data-slides="9 slides" role="slider" aria-label="Swipe to open Solar System deck" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+              <div class="deck-pill-fill"></div>
+              <div class="deck-thumb">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 12h14"></path>
+                  <path d="m13 6 6 6-6 6"></path>
+                </svg>
+              </div>
+              <div class="deck-pill-label">
+                <span class="deck-name">Solar System</span>
+                <span class="deck-meta">
+                  9 slides
+                  <span class="swipe-chevrons" aria-hidden="true"><span>›</span><span>›</span><span>›</span></span>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Minimal Sign In chip -->
+    <button class="account-chip" id="accountChip" type="button">
+      <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
+        <path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"/>
+        <path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"/>
+        <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/>
+      </svg>
+      Sign in
+    </button>
+
+    <!-- Full-Viewport Vector Sky for Long Trajectory & Stage Separation -->
+    <svg class="sky-svg" id="skySvg" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <defs>
+        <!-- STAGE 2 (UPPER CREW CAPSULE) EXACT SILHOUETTE (y = -110 to -10) -->
+        <path id="stage2Silhouette" d="
+          M 0 -110
+          C 8 -96, 14.5 -80, 15.6 -64
+          L 17.4 -18
+          L 17.4 -9.5
+          L -17.4 -9.5
+          L -17.4 -18
+          L -15.6 -64
+          C -14.5 -80, -8 -96, 0 -110
+          Z
+        " />
+
+        <!-- STAGE 1 (LOWER BOOSTER CAPSULE) EXACT SILHOUETTE (y = -10 to +100) -->
+        <path id="stage1Silhouette" d="
+          M -17.4 -10
+          L 17.4 -10
+          L 19.6 48
+          L 31.5 87
+          L 29.5 91
+          L 18.8 84
+          L 14 84
+          L 11.8 100
+          L -11.8 100
+          L -14 84
+          L -18.8 84
+          L -29.5 91
+          L -31.5 87
+          L -19.6 48
+          Z
+        " />
+
+        <clipPath id="stage2ShapeClip">
+          <use href="#stage2Silhouette" />
+        </clipPath>
+
+        <clipPath id="stage1ShapeClip">
+          <use href="#stage1Silhouette" />
+        </clipPath>
+
+        <!-- WAVY HARD-EDGE COLOR REVEAL CLIPS (updated dynamically every frame) -->
+        <clipPath id="wavyClipStage2">
+          <path id="wavyPathStage2" d="M -50 -140 L 50 -140 L 50 -130 L -50 -130 Z" />
+        </clipPath>
+        <clipPath id="wavyClipStage1">
+          <path id="wavyPathStage1" d="M -50 -140 L 50 -140 L 50 -130 L -50 -130 Z" />
+        </clipPath>
+
+        <!-- Recessed Viewport Interior Clip -->
+        <clipPath id="viewportClip">
+          <circle cx="0" cy="-44" r="10.4" />
+        </clipPath>
+
+        <!-- Gradients (refined editorial aerospace palette) -->
+        <linearGradient id="cabinGlass" x1="0" y1="0" x2="0.4" y2="1">
+          <stop offset="0%" stop-color="#0b1830" />
+          <stop offset="100%" stop-color="#1e3864" />
+        </linearGradient>
+
+        <linearGradient id="boosterFlameOuter" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#fff4db" stop-opacity="0.96" />
+          <stop offset="22%" stop-color="#ff9947" stop-opacity="0.9" />
+          <stop offset="68%" stop-color="#d94e34" stop-opacity="0.42" />
+          <stop offset="100%" stop-color="#d94e34" stop-opacity="0" />
+        </linearGradient>
+
+        <linearGradient id="boosterFlameCore" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffffff" />
+          <stop offset="48%" stop-color="#ffe8b3" stop-opacity="0.9" />
+          <stop offset="100%" stop-color="#ff9947" stop-opacity="0" />
+        </linearGradient>
+
+        <linearGradient id="vacuumPlumeOuter" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f2f9ff" stop-opacity="0.95" />
+          <stop offset="35%" stop-color="#7ec4ff" stop-opacity="0.65" />
+          <stop offset="100%" stop-color="#3b82f6" stop-opacity="0" />
+        </linearGradient>
+
+        <!-- Warm exhaust light washing up the booster skirt & fins -->
+        <linearGradient id="underglowGrad" gradientUnits="userSpaceOnUse" x1="0" y1="102" x2="0" y2="56">
+          <stop offset="0%" stop-color="#ffc57d" stop-opacity="0.95" />
+          <stop offset="28%" stop-color="#ff8a45" stop-opacity="0.5" />
+          <stop offset="100%" stop-color="#ff6a2b" stop-opacity="0" />
+        </linearGradient>
+
+        <radialGradient id="sepPuffGrad" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.85" />
+          <stop offset="55%" stop-color="#a8c8f0" stop-opacity="0.32" />
+          <stop offset="100%" stop-color="#a8c8f0" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+
+      <!-- STAGE SEPARATION COLD-GAS VAPOR PUFF (appears high up-right when booster detaches) -->
+      <g id="sepPuffGroup" opacity="0">
+        <ellipse id="sepPuffRing" cx="0" cy="0" rx="28" ry="8" fill="url(#sepPuffGrad)" />
+      </g>
+
+      <!-- =========================================================
+           STAGE 1: LOWER BOOSTER CAPSULE (detaches high up-right)
+           ========================================================= -->
+      <g id="stage1Group">
+        <!-- Main Booster Supersonic Plume -->
+        <g id="boosterFlameGroup" transform="translate(0, 99) scale(0, 0)" opacity="0">
+          <path d="M -11 0 C -14 34, -7 86, 0 128 C 7 86, 14 34, 11 0 Z" fill="url(#boosterFlameOuter)" />
+          <path d="M -6.2 0 C -7 22, -3.5 54, 0 80 C 3.5 54, 7 22, 6.2 0 Z" fill="url(#boosterFlameCore)" />
+          <!-- Subtle supersonic Mach shock diamonds (faint at idle, crisp at full thrust) -->
+          <g id="machDiamonds">
+            <polygon points="0,16 3.2,24 0,32 -3.2,24" fill="#ffffff" opacity="0.65" />
+            <polygon points="0,38 2.4,45 0,52 -2.4,45" fill="#ffe8b3" opacity="0.45" />
+          </g>
+        </g>
+
+        <!-- Base Pure Black Silhouette (solid #000000, zero strokes) -->
+        <use href="#stage1Silhouette" fill="#000000" />
+
+        <!-- Hard Wavy Color Layer for Stage 1 -->
+        <g clip-path="url(#wavyClipStage1)">
+          <g clip-path="url(#stage1ShapeClip)">
+            <!-- Brushed aerospace metallic hull -->
+            <rect x="-24" y="-12" width="48" height="100" fill="#d8dde6" />
+            <!-- Crisp geometric shadow facet (right side) -->
+            <rect x="3" y="-12" width="21" height="100" fill="#9ea8ba" />
+            <!-- Subtle specular left edge highlight -->
+            <rect x="-16" y="-12" width="4.5" height="100" fill="#edf0f5" opacity="0.7" />
+
+            <!-- Dark graphite interstage collar -->
+            <rect x="-22" y="-11" width="44" height="16" fill="#1c2436" />
+            <rect x="3" y="-11" width="19" height="16" fill="#121826" />
+
+            <!-- Refined international-orange technical racing stripe -->
+            <rect x="-1.5" y="10" width="3" height="66" fill="#d94e34" />
+            <!-- Subtle technical horizontal panel seam -->
+            <rect x="-22" y="42" width="44" height="1.2" fill="#7c879c" opacity="0.5" />
+
+            <!-- Dark thermal lower skirt -->
+            <rect x="-22" y="72" width="44" height="14" fill="#232c40" />
+            <rect x="3" y="72" width="19" height="14" fill="#161d2b" />
+
+            <!-- Sharp Swept-Back Supersonic Fins -->
+            <polygon points="-19,48 -31.5,87 -29.5,91 -18.5,84" fill="#252f44" />
+            <polygon points="-19,48 -31.5,87 -28.8,87.5 -18.8,54" fill="#d94e34" />
+            <polygon points="19,48 31.5,87 29.5,91 18.5,84" fill="#171e2d" />
+
+            <!-- Main Engine Bell Nozzle -->
+            <rect x="-15" y="84" width="30" height="18" fill="#2a3449" />
+            <rect x="2" y="84" width="13" height="18" fill="#182030" />
+            <rect x="-15" y="96" width="30" height="4" fill="#101622" />
+          </g>
+        </g>
+
+        <!-- Exhaust underglow: the engine's own light catching the skirt and fins -->
+        <g id="boosterUnderglow" clip-path="url(#stage1ShapeClip)" opacity="0">
+          <rect x="-34" y="24" width="68" height="80" fill="url(#underglowGrad)" />
+        </g>
+      </g>
+
+      <!-- =========================================================
+           STAGE 2: UPPER CREW CAPSULE + CHICK (continues soaring up-right)
+           ========================================================= -->
+      <g id="stage2Group">
+        <!-- Upper Stage Vacuum Thruster Nozzle & Plume (revealed & ignited on separation!) -->
+        <g id="stage2ThrusterGroup" opacity="0">
+          <!-- Crisp vacuum engine plume -->
+          <g id="stage2FlameGroup" transform="translate(0, 1) scale(0, 0)">
+            <path d="M -7.5 0 C -11 24, -6 60, 0 92 C 6 60, 11 24, 7.5 0 Z" fill="url(#vacuumPlumeOuter)" />
+            <path d="M -3.8 0 C -4.6 15, -2.5 36, 0 54 C 2.5 36, 4.6 15, 3.8 0 Z" fill="#ffffff" opacity="0.92" />
+          </g>
+          <!-- Compact dark titanium vacuum bell nozzle tucked inside interstage -->
+          <polygon points="-6,-10 6,-10 8.5,2 -8.5,2" fill="#212a3d" />
+          <polygon points="1,-10 6,-10 8.5,2 1.5,2" fill="#141a28" />
+        </g>
+
+        <!-- Base Pure Black Silhouette (solid #000000, zero strokes) -->
+        <use href="#stage2Silhouette" fill="#000000" />
+
+        <!-- Hard Wavy Color Layer for Stage 2 -->
+        <g clip-path="url(#wavyClipStage2)">
+          <g clip-path="url(#stage2ShapeClip)">
+            <!-- Matte alabaster crew capsule hull -->
+            <rect x="-20" y="-112" width="40" height="104" fill="#ebe7df" />
+            <!-- Clean aerospace shadow plane -->
+            <rect x="2.5" y="-112" width="18" height="104" fill="#b8c0cf" />
+            <!-- Crisp left rim light -->
+            <rect x="-14" y="-66" width="3.8" height="58" fill="#f7f5f0" opacity="0.7" />
+
+            <!-- International-orange aerospace nose tip cap -->
+            <rect x="-18" y="-112" width="36" height="24" fill="#d94e34" />
+            <rect x="2.5" y="-112" width="16" height="24" fill="#b33922" />
+
+            <!-- Subtle thermal seam & lower interstage band -->
+            <rect x="-20" y="-64" width="40" height="1.2" fill="#8b95a8" opacity="0.55" />
+            <rect x="-20" y="-18" width="40" height="9" fill="#232c40" />
+            <rect x="2.5" y="-18" width="18" height="9" fill="#151b29" />
+
+            <!-- FLUSH RECESSED AEROSPACE VIEWPORT + MINIMAL CHICK -->
+            <g>
+              <!-- Flush dark titanium bezel (no cartoon rivets) -->
+              <circle cx="0" cy="-44" r="12.2" fill="#222b3d" />
+              <circle cx="0" cy="-44" r="11.1" fill="#46546e" />
+              <circle cx="0" cy="-44" r="10.4" fill="url(#cabinGlass)" />
+
+              <g clip-path="url(#viewportClip)">
+                <g id="chickGroup" transform="translate(0, 1.5)">
+                  <!-- Subtle warm ambient cabin light -->
+                  <circle cx="0" cy="-42" r="9" fill="#eab338" opacity="0.14" />
+
+                  <!-- Minimalist editorial chick silhouette -->
+                  <!-- Delicate tiny crown feather -->
+                  <path d="M -1.2 -50.2 C -2.2 -52.8, -0.2 -53.2, 0.3 -51 C 1.1 -52.8, 2.6 -51.8, 1.4 -50 Z" fill="#eab338" />
+
+                  <!-- Shoulders & plump minimal head -->
+                  <ellipse cx="0" cy="-37.2" rx="7.2" ry="6.2" fill="#d89d22" />
+                  <circle cx="0" cy="-44.2" r="6.2" fill="#eab338" />
+                  <!-- Refined crescent shadow on right side of chick head -->
+                  <path d="M 1.4 -50.2 A 6.2 6.2 0 0 1 1.4 -38.2 A 5.4 6.2 0 0 0 1.4 -50.2 Z" fill="#d2921a" opacity="0.7" />
+
+                  <!-- Subtle minimal wing tucked at lower rim -->
+                  <ellipse cx="-6.2" cy="-38.5" rx="2.1" ry="3.2" transform="rotate(-16 -6.2 -38.5)" fill="#cf9019" />
+                  <ellipse cx="6.2" cy="-38.5" rx="2.1" ry="3.2" transform="rotate(16 6.2 -38.5)" fill="#c28312" />
+
+                  <!-- Clean small dark eyes (minimal, non-cartoonish) -->
+                  <g>
+                    <circle cx="-2.4" cy="-44.9" r="1.05" fill="#151822" />
+                    <circle cx="-2.7" cy="-45.25" r="0.32" fill="#ffffff" />
+                    <rect class="chick-lid" x="-3.7" y="-46.2" width="2.6" height="2.6" rx="1.2" fill="#eab338" />
+                  </g>
+                  <g>
+                    <circle cx="2.4" cy="-44.9" r="1.05" fill="#151822" />
+                    <circle cx="2.1" cy="-45.25" r="0.32" fill="#ffffff" />
+                    <rect class="chick-lid" x="1.1" y="-46.2" width="2.6" height="2.6" rx="1.2" fill="#eab338" />
+                  </g>
+
+                  <!-- Refined geometric beak -->
+                  <polygon points="-1.5,-43.1 1.5,-43.1 0,-40.9" fill="#df6828" />
+                  <polygon points="-1.2,-43.1 1.2,-43.1 0,-42.1" fill="#f0893e" />
+                </g>
+
+                <!-- Crisp diagonal specular glass reflection -->
+                <path d="M -9 -48 L -3 -54 L 0 -54 L -9 -45 Z" fill="#ffffff" opacity="0.22" />
+                <path d="M -8 -43 A 9.2 9.2 0 0 1 1 -53" fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linecap="round" opacity="0.28" />
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </svg>
+
+    <!-- Exhaust smoke rolling in front of the rocket base -->
+    <canvas class="fx-canvas" id="smokeFrontCanvas" aria-hidden="true"></canvas>
+
+    <!-- Opened Deck View (Post-Launch) -->
+    <section class="deck-opened-view" id="deckOpenedView" aria-live="polite">
+      <span class="opened-badge" id="openedSlides">12 slides · Live</span>
+      <h2 class="opened-title" id="openedTitle">Human Brain</h2>
+      <p class="opened-sub">Your interactive 3D presentation deck is ready. Collaborate live with your group and highlight every part as you speak.</p>
+      <button class="back-home-btn" id="backHomeBtn" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m12 19-7-7 7-7"></path>
+          <path d="M19 12H5"></path>
+        </svg>
+        Back to Cover
+      </button>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      // =====================================================
+      // DOM REFERENCES
+      // =====================================================
+      const skySvg = document.getElementById('skySvg');
+      const decksPanel = document.getElementById('decksPanel');
+      const decksHeader = document.getElementById('decksHeader');
+      const accountChip = document.getElementById('accountChip');
+      const deckPills = Array.from(document.querySelectorAll('.deck-pill'));
+
+      const lightCanvas = document.getElementById('lightCanvas');
+      const smokeBackCanvas = document.getElementById('smokeBackCanvas');
+      const smokeFrontCanvas = document.getElementById('smokeFrontCanvas');
+      const lightCtx = lightCanvas.getContext('2d');
+      const smokeBackCtx = smokeBackCanvas.getContext('2d');
+      const smokeFrontCtx = smokeFrontCanvas.getContext('2d');
+
+      const sepPuffGroup = document.getElementById('sepPuffGroup');
+
+      const stage1Group = document.getElementById('stage1Group');
+      const stage2Group = document.getElementById('stage2Group');
+      const boosterFlameGroup = document.getElementById('boosterFlameGroup');
+      const machDiamonds = document.getElementById('machDiamonds');
+      const boosterUnderglow = document.getElementById('boosterUnderglow');
+      const stage2ThrusterGroup = document.getElementById('stage2ThrusterGroup');
+      const stage2FlameGroup = document.getElementById('stage2FlameGroup');
+
+      const wavyPathStage1 = document.getElementById('wavyPathStage1');
+      const wavyPathStage2 = document.getElementById('wavyPathStage2');
+      const chickGroup = document.getElementById('chickGroup');
+
+      const deckOpenedView = document.getElementById('deckOpenedView');
+      const openedTitle = document.getElementById('openedTitle');
+      const openedSlides = document.getElementById('openedSlides');
+      const backHomeBtn = document.getElementById('backHomeBtn');
+
+      // =====================================================
+      // SMALL MATH HELPERS
+      // =====================================================
+      const clamp01 = (v) => Math.max(0, Math.min(1, v));
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const smoothstep = (a, b, v) => {
+        const t = clamp01((v - a) / (b - a));
+        return t * t * (3 - 2 * t);
+      };
+      const rand = (a, b) => a + Math.random() * (b - a);
+
+      // Smooth 1D value noise: organic flame/light flicker instead of a single sine wave
+      function hash1(n) {
+        const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+        return s - Math.floor(s);
+      }
+      function noise1(x) {
+        const i = Math.floor(x);
+        const f = x - i;
+        const u = f * f * (3 - 2 * f);
+        return lerp(hash1(i), hash1(i + 1), u) * 2 - 1;
+      }
+
+      // Seeded PRNG so the baked smoke sprites look identical on every load
+      function mulberry32(seed) {
+        return () => {
+          seed = (seed + 0x6d2b79f5) | 0;
+          let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      // =====================================================
+      // PHYSICALLY-MOTIVATED LIGHT FALLOFF
+      // =====================================================
+      // Colour temperature of the exhaust light cools with distance: white-gold core -> amber -> ember red
+      const POOL_PALETTE = [
+        [0, 255, 246, 228], [0.05, 255, 220, 160], [0.16, 255, 166, 88],
+        [0.38, 238, 104, 46], [0.7, 158, 50, 24], [1, 86, 24, 14]
+      ];
+      const AIR_PALETTE = [
+        [0, 255, 204, 140], [0.2, 255, 142, 72], [0.55, 196, 78, 40], [1, 104, 38, 28]
+      ];
+      const WASH_PALETTE = [
+        [0, 255, 152, 84], [0.5, 206, 88, 48], [1, 116, 46, 38]
+      ];
+      const SMOKE_LIT_PALETTE = [
+        [0, 255, 228, 184], [0.12, 255, 178, 106], [0.35, 236, 116, 58],
+        [0.7, 168, 70, 42], [1, 108, 50, 42]
+      ];
+
+      function samplePalette(pal, t) {
+        for (let i = 1; i < pal.length; i++) {
+          if (t <= pal[i][0]) {
+            const a = pal[i - 1];
+            const b = pal[i];
+            const u = (t - a[0]) / (b[0] - a[0] || 1);
+            return [lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp(a[3], b[3], u)];
+          }
+        }
+        const last = pal[pal.length - 1];
+        return [last[1], last[2], last[3]];
+      }
+
+      // Radial light with an inverse-square style falloff (saturated hot core, long soft tail)
+      // rather than a linear gradient. `flatten` squashes it into a ground-plane ellipse.
+      function fillFalloff(ctx, x, y, radius, flatten, gain, palette, core) {
+        if (gain < 0.004 || radius < 1) return;
+        const tail = 1 / (1 + 1 / (core * core));
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+        const STEPS = 14;
+        for (let i = 0; i <= STEPS; i++) {
+          const t = Math.pow(i / STEPS, 1.8);
+          const q = t / core;
+          const fall = Math.max(0, (1 / (1 + q * q) - tail) / (1 - tail));
+          const c = samplePalette(palette, t);
+          g.addColorStop(t, `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${Math.min(1, fall * gain).toFixed(4)})`);
+        }
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(1, flatten);
+        ctx.fillStyle = g;
+        ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+        ctx.restore();
+      }
+
+      // =====================================================
+      // BAKED SMOKE SPRITES (turbulent, faintly sky-lit billows)
+      // =====================================================
+      const SPRITE_SIZE = 128;
+
+      function makeSmokeSprite(seed) {
+        const S = SPRITE_SIZE;
+        const c = document.createElement('canvas');
+        c.width = S;
+        c.height = S;
+        const g = c.getContext('2d');
+        const rnd = mulberry32(seed);
+
+        // Tileable value-noise lattice -> fractal (fBm) turbulence for an organic billow
+        const G = 32;
+        const lattice = new Float32Array(G * G);
+        for (let i = 0; i < lattice.length; i++) lattice[i] = rnd();
+        const vnoise = (x, y) => {
+          const xi = Math.floor(x);
+          const yi = Math.floor(y);
+          const xf = x - xi;
+          const yf = y - yi;
+          const u = xf * xf * (3 - 2 * xf);
+          const v = yf * yf * (3 - 2 * yf);
+          const x0 = ((xi % G) + G) % G;
+          const y0 = ((yi % G) + G) % G;
+          const x1 = (x0 + 1) % G;
+          const y1 = (y0 + 1) % G;
+          const top = lerp(lattice[y0 * G + x0], lattice[y0 * G + x1], u);
+          const bottom = lerp(lattice[y1 * G + x0], lattice[y1 * G + x1], u);
+          return lerp(top, bottom, v);
+        };
+        const fbm = (x, y) => {
+          let sum = 0;
+          let amp = 0.5;
+          let f = 1;
+          let norm = 0;
+          for (let o = 0; o < 4; o++) {
+            sum += amp * vnoise(x * f, y * f);
+            norm += amp;
+            amp *= 0.5;
+            f *= 2.03;
+          }
+          return sum / norm;
+        };
+
+        const img = g.createImageData(S, S);
+        const data = img.data;
+        const ox = rnd() * 16;
+        const oy = rnd() * 16;
+
+        for (let py = 0; py < S; py++) {
+          for (let px = 0; px < S; px++) {
+            const dx = ((px + 0.5) / S) * 2 - 1;
+            const dy = ((py + 0.5) / S) * 2 - 1;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d >= 1) continue;
+
+            const n = fbm(px / 26 + ox, py / 26 + oy);
+            // Soft round core eroded by turbulence -> lumpy, billowing silhouette
+            let dens = smoothstep(0.08, 0.62, (1 - d) * 1.15 - (1 - n) * 0.45 + 0.12);
+            dens *= smoothstep(1, 0.7, d);
+            if (dens <= 0.002) continue;
+
+            // Faint cool sky light from above, plus self-shadowing in the denser folds
+            const lit = clamp01(0.3 + (1 - py / S) * 0.45 + (n - 0.5) * 0.9);
+            const i4 = (py * S + px) * 4;
+            data[i4] = lerp(28, 102, lit);
+            data[i4 + 1] = lerp(32, 112, lit);
+            data[i4 + 2] = lerp(46, 136, lit);
+            data[i4 + 3] = dens * 230;
+          }
+        }
+
+        g.putImageData(img, 0, 0);
+        return c;
+      }
+
+      const smokeSprites = [11, 29, 47, 83, 131, 197].map(makeSmokeSprite);
+
+      // =====================================================
+      // EXHAUST SMOKE PARTICLE STATE
+      // =====================================================
+      const particles = [];
+      const MAX_PARTICLES = 340;
+      let emitAcc = 0;
+      let trailAcc = 0;
+      let prevNozzle = null;
+      let smokeScatter = 0; // how much smoke is banked around the pad (feeds the broad horizon glow)
+
+      // =====================================================
+      // VIEWPORT & TRAJECTORY GEOMETRY
+      // =====================================================
+      let vw = window.innerWidth;
+      let vh = window.innerHeight;
+      let rocketScale = 1;
+      let groundY = 0; // pad surface = nozzle exit height while the rocket sits on the pad
+
+      // Quadratic Bezier points for long gravity-turn ascent path
+      let P0 = { x: 0, y: 0 };
+      let P1 = { x: 0, y: 0 };
+      let P2 = { x: 0, y: 0 };
+
+      const LIGHT_RES = 0.5; // light is pure soft gradient, half resolution is plenty
+      const SMOKE_RES = Math.min(window.devicePixelRatio || 1, 1.25);
+
+      function sizeCanvas(canvas, res) {
+        canvas.width = Math.max(1, Math.round(vw * res));
+        canvas.height = Math.max(1, Math.round(vh * res));
+      }
+
+      function updateLayout() {
+        const prevPadX = P0.x;
+        const prevGroundY = groundY;
+
+        vw = window.innerWidth;
+        vh = window.innerHeight;
+        skySvg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
+
+        // Smaller, sleeker rocket (~165px–205px tall)
+        const targetHeight = Math.max(150, Math.min(205, vh * 0.235));
+        rocketScale = targetHeight / 210; // local rocket height is 210 units (-110 to +100)
+
+        const isMobile = vw < 720;
+
+        // Rocket stands near the bottom (long ascent path) with a strip of ground below
+        // the pad for the exhaust light to fall on
+        const startX = isMobile ? vw * 0.26 : vw * 0.34;
+        const startY = vh - (100 * rocketScale) - Math.max(30, vh * 0.06);
+
+        // High up to the right of the screen at end of swipe
+        const endX = isMobile ? vw * 0.80 : vw * 0.77;
+        const endY = isMobile ? vh * 0.24 : vh * 0.21;
+
+        P0 = { x: startX, y: startY };
+        P2 = { x: endX, y: endY };
+        // Control point rises steeply first, then smoothly curves right (gravity turn)
+        P1 = {
+          x: startX + (endX - startX) * 0.23,
+          y: startY - (startY - endY) * 0.70
+        };
+
+        groundY = startY + 100 * rocketScale;
+
+        sizeCanvas(lightCanvas, LIGHT_RES);
+        sizeCanvas(smokeBackCanvas, SMOKE_RES);
+        sizeCanvas(smokeFrontCanvas, SMOKE_RES);
+
+        // Keep the existing smoke bank anchored to the pad when the viewport changes
+        if (prevGroundY) {
+          const dx = P0.x - prevPadX;
+          const dy = groundY - prevGroundY;
+          for (const p of particles) {
+            p.x += dx;
+            p.y += dy;
+          }
+        }
+      }
+
+      window.addEventListener('resize', updateLayout);
+      updateLayout();
+
+      // Evaluate Quadratic Bezier position & flight angle (deg clockwise from straight up)
+      function sampleTrajectory(t) {
+        if (t <= 1) {
+          const u = 1 - t;
+          const x = u * u * P0.x + 2 * u * t * P1.x + t * t * P2.x;
+          const y = u * u * P0.y + 2 * u * t * P1.y + t * t * P2.y;
+          const dx = 2 * u * (P1.x - P0.x) + 2 * t * (P2.x - P1.x);
+          const dy = 2 * u * (P1.y - P0.y) + 2 * t * (P2.y - P1.y);
+          const angleRad = Math.atan2(dx, -dy);
+          return { x, y, angleRad, dx, dy };
+        } else {
+          // Continue cleanly along exit tangent past t = 1 during post-launch exit
+          const dx = 2 * (P2.x - P1.x);
+          const dy = 2 * (P2.y - P1.y);
+          const extra = t - 1;
+          const x = P2.x + dx * extra;
+          const y = P2.y + dy * extra;
+          const angleRad = Math.atan2(dx, -dy);
+          return { x, y, angleRad, dx, dy };
+        }
+      }
+
+      // =====================================================
+      // WAVY HARD-EDGE COLOR CLIP GENERATOR
+      // =====================================================
+      function buildWavyClipPath(waveY, amp, phase) {
+        if (waveY <= -114) {
+          // Strictly above nose tip (-110): zero color visible -> 100% pure black silhouette
+          return 'M -46 -140 L 46 -140 L 46 -128 L -46 -128 Z';
+        }
+        let d = `M -46 -140 L 46 -140 L 46 ${(waveY).toFixed(2)}`;
+        // Crisp multi-point continuous wave from right (+46) to left (-46)
+        const step = 3;
+        for (let x = 46; x >= -46; x -= step) {
+          const wy =
+            waveY +
+            amp * Math.sin(x * 0.165 + phase) +
+            amp * 0.32 * Math.sin(x * 0.33 - phase * 1.35);
+          d += ` L ${x} ${wy.toFixed(2)}`;
+        }
+        d += ' Z';
+        return d;
+      }
+
+      // =====================================================
+      // EXHAUST SMOKE: SPAWN, SIMULATE, DRAW
+      // =====================================================
+      function spawnPadSmoke(x, throttle) {
+        if (particles.length >= MAX_PARTICLES) particles.shift();
+        const s = rocketScale;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        // Most exhaust is deflected out sideways along the ground; some boils straight up around the vehicle
+        const column = Math.random() < 0.2;
+        const energy = 0.8 + throttle * 0.7;
+        const speed = (column ? rand(0, 26) : rand(70, 185)) * s * energy;
+        particles.push({
+          x: x + side * rand(6, 20) * s,
+          y: groundY + rand(-3, 6) * s,
+          vx: side * speed,
+          vy: -(column ? rand(28, 64) : rand(4, 26)) * s * energy,
+          buoy: rand(4, 8) * s,
+          r0: rand(9, 15) * s,
+          grow: rand(1.8, 2.6),
+          age: 0,
+          life: column ? rand(6, 10) : rand(10, 17),
+          a: rand(0.26, 0.4),
+          rot: rand(-0.4, 0.4),
+          vr: rand(-0.12, 0.12),
+          sway: rand(0, Math.PI * 2),
+          swayF: rand(0.35, 0.8),
+          sprite: (Math.random() * smokeSprites.length) | 0,
+          front: Math.random() < 0.36,
+          pad: true,
+          rNow: 0,
+          aNow: 0
+        });
+      }
+
+      function spawnTrailSmoke(x, y, dirX, dirY) {
+        if (particles.length >= MAX_PARTICLES) particles.shift();
+        const s = rocketScale;
+        particles.push({
+          x: x + rand(-3, 3) * s,
+          y: y + rand(-3, 3) * s,
+          vx: (dirX * rand(10, 26) + rand(-6, 6)) * s,
+          vy: (dirY * rand(10, 26) + rand(-4, 4)) * s,
+          buoy: rand(1.5, 3.5) * s,
+          r0: rand(6, 10) * s,
+          grow: rand(2, 3),
+          age: 0,
+          life: rand(2.8, 4.5),
+          a: rand(0.2, 0.3),
+          rot: rand(-0.4, 0.4),
+          vr: rand(-0.2, 0.2),
+          sway: rand(0, Math.PI * 2),
+          swayF: rand(0.5, 1),
+          sprite: (Math.random() * smokeSprites.length) | 0,
+          front: Math.random() < 0.4,
+          pad: false,
+          rNow: 0,
+          aNow: 0
+        });
+      }
+
+      function updateSmoke(dt, padX) {
+        const s = rocketScale;
+        const drag = Math.exp(-1.15 * dt);
+        const vDrag = Math.exp(-0.6 * dt);
+        const floorY = groundY + 7 * s;
+        let banked = 0;
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.age += dt;
+          if (p.age >= p.life) {
+            particles.splice(i, 1);
+            continue;
+          }
+
+          p.vx = p.vx * drag + 2.4 * s * dt; // faint breeze drifting the bank to the right
+          p.vy = p.vy * vDrag - p.buoy * dt; // warm exhaust slowly rises
+          p.x += (p.vx + Math.sin(p.age * p.swayF + p.sway) * 5 * s) * dt;
+          p.y += p.vy * dt;
+          if (p.pad && p.y > floorY) {
+            // Smoke rolls along the ground rather than sinking through it
+            p.y = floorY;
+            if (p.vy > 0) p.vy = 0;
+          }
+          p.rot += p.vr * dt;
+
+          // Billows expand quickly, then keep slowly spreading while they thin out
+          const k = p.age / p.life;
+          p.rNow = p.r0 * (1 + p.grow * (1 - Math.exp(-p.age / 2))) + p.age * 1.4 * s;
+          // Holds its density for most of its life so the bank visibly accumulates, then thins away
+          p.aNow = p.a * Math.min(1, p.age / 0.35) * (1 - smoothstep(0.4, 1, k));
+
+          if (p.pad && Math.abs(p.x - padX) < 260 * s) {
+            banked += (p.aNow * p.rNow * p.rNow) / (1600 * s * s);
+          }
+        }
+
+        smokeScatter = lerp(smokeScatter, clamp01(banked / 40), Math.min(1, dt * 1.5));
+      }
+
+      function drawSmokeLayer(ctx, canvas, front, light) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const res = SMOKE_RES;
+        const layerAlpha = front ? 0.7 : 1; // keep the base silhouette readable through the front smoke
+        let drew = false;
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          if (p.front !== front || p.aNow < 0.003) continue;
+          const r = p.rNow;
+          const c = Math.cos(p.rot) * res;
+          const sn = Math.sin(p.rot) * res;
+          ctx.setTransform(c, sn, -sn, c, p.x * res, p.y * res);
+          ctx.globalAlpha = p.aNow * layerAlpha;
+          ctx.drawImage(smokeSprites[p.sprite], -r, -r, r * 2, r * 2);
+          drew = true;
+        }
+        ctx.globalAlpha = 1;
+
+        if (!drew || light.gain < 0.004) return;
+
+        // Underlight the smoke with the exhaust: only pixels that already hold smoke take the warm tint
+        ctx.setTransform(res, 0, 0, res, 0, 0);
+        ctx.globalCompositeOperation = 'source-atop';
+        fillFalloff(ctx, light.x, light.y, light.radius, 0.55, light.gain, SMOKE_LIT_PALETTE, 0.22);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+
+      // =====================================================
+      // EXHAUST LIGHT ON THE PAD, HAZE & HORIZON
+      // =====================================================
+      function drawLight(L) {
+        const ctx = lightCtx;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, lightCanvas.width, lightCanvas.height);
+        if (L.ground < 0.004 && L.air < 0.004 && L.wash < 0.004) return;
+
+        ctx.setTransform(LIGHT_RES, 0, 0, LIGHT_RES, 0, 0);
+        ctx.globalCompositeOperation = 'lighter';
+        // 1. Broad low warm wash: light scattered sideways by the smoke bank & low haze
+        fillFalloff(ctx, L.gx, groundY - 4 * rocketScale, L.washRadius, 0.32, L.wash, WASH_PALETTE, 0.32);
+        // 2. Ground pool: foreshortened ellipse on the pad, hot core with a long inverse-square tail
+        fillFalloff(ctx, L.gx, groundY, L.poolRadius, 0.2, L.ground, POOL_PALETTE, 0.14);
+        // 3. Air-scatter halo around the plume itself
+        fillFalloff(ctx, L.x, L.y, L.haloRadius, 0.85, L.air, AIR_PALETTE, 0.14);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+
+      // =====================================================
+      // STATE
+      // =====================================================
+      const LAUNCH_THRESHOLD = 0.87;
+      const SEP_START = 0.68; // Booster detaches once rocket is high up-right!
+
+      let progress = 0;
+      let targetProgress = 0;
+      let isDragging = false;
+      let isLaunched = false;
+      let launchStartTime = 0;
+      let activePill = null;
+      let dragStartX = 0;
+      let maxSwipeDist = 1;
+      let activeDeckInfo = { name: 'Human Brain', slides: '12 slides' };
+
+      let lastNow = performance.now();
+      // Engine lights a beat after the page appears, then settles into a steady idle on the pad
+      let engineStart = lastNow + 420;
+
+      // =====================================================
+      // COLLAPSIBLE DECKS MENU
+      // =====================================================
+      function toggleMenu() {
+        const collapsed = decksPanel.classList.toggle('collapsed');
+        decksHeader.setAttribute('aria-expanded', String(!collapsed));
+      }
+
+      decksHeader.addEventListener('click', toggleMenu);
+      decksHeader.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleMenu();
+        }
+      });
+
+      // =====================================================
+      // SWIPEABLE PILL INTERACTION
+      // =====================================================
+      function updatePillVisuals(pill, p) {
+        const thumb = pill.querySelector('.deck-thumb');
+        const fill = pill.querySelector('.deck-pill-fill');
+        const label = pill.querySelector('.deck-pill-label');
+
+        const travel = Math.max(0, pill.clientWidth - 48);
+        const x = p * travel;
+
+        thumb.style.transform = `translate3d(${x}px, 0, 0)`;
+        fill.style.width = `${48 + x}px`;
+        fill.style.opacity = p > 0.01 ? Math.min(1, 0.25 + p * 0.75) : 0;
+        label.style.opacity = Math.max(0, 1 - p * 1.45);
+        label.style.transform = `translate3d(${p * 10}px, 0, 0)`;
+        pill.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+      }
+
+      function resetAllPills() {
+        deckPills.forEach((pill) => {
+          pill.classList.remove('dragging');
+          updatePillVisuals(pill, 0);
+        });
+      }
+
+      deckPills.forEach((pill) => {
+        pill.addEventListener('pointerdown', (e) => {
+          if (isLaunched) return;
+          e.preventDefault();
+          pill.setPointerCapture(e.pointerId);
+
+          isDragging = true;
+          activePill = pill;
+          activeDeckInfo = {
+            name: pill.dataset.deck || 'Deck',
+            slides: pill.dataset.slides || '12 slides'
+          };
+
+          pill.classList.add('dragging');
+          maxSwipeDist = Math.max(1, pill.clientWidth - 48);
+
+          const rect = pill.getBoundingClientRect();
+          const thumbCenter = rect.left + 24 + progress * maxSwipeDist;
+          dragStartX = e.clientX - (e.clientX - thumbCenter) * 0.15 - progress * maxSwipeDist;
+        });
+
+        pill.addEventListener('pointermove', (e) => {
+          if (!isDragging || activePill !== pill || isLaunched) return;
+          const dx = e.clientX - dragStartX;
+          const nextP = Math.max(0, Math.min(1, dx / maxSwipeDist));
+          targetProgress = nextP;
+          progress = nextP;
+          updatePillVisuals(pill, progress);
+        });
+
+        const endDrag = (e) => {
+          if (!isDragging || activePill !== pill) return;
+          if (pill.hasPointerCapture(e.pointerId)) {
+            pill.releasePointerCapture(e.pointerId);
+          }
+          isDragging = false;
+          pill.classList.remove('dragging');
+
+          if (progress >= LAUNCH_THRESHOLD) {
+            triggerLaunch();
+          } else {
+            targetProgress = 0;
+          }
+        };
+
+        pill.addEventListener('pointerup', endDrag);
+        pill.addEventListener('pointercancel', endDrag);
+
+        pill.addEventListener('keydown', (e) => {
+          if (isLaunched) return;
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            activePill = pill;
+            activeDeckInfo = { name: pill.dataset.deck, slides: pill.dataset.slides };
+            targetProgress = Math.min(1, targetProgress + 0.14);
+            if (targetProgress >= LAUNCH_THRESHOLD) triggerLaunch();
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            targetProgress = Math.max(0, targetProgress - 0.14);
+          } else if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            activePill = pill;
+            activeDeckInfo = { name: pill.dataset.deck, slides: pill.dataset.slides };
+            targetProgress = 1;
+            triggerLaunch();
+          }
+        });
+      });
+
+      // =====================================================
+      // LAUNCH & RESET
+      // =====================================================
+      function triggerLaunch() {
+        if (isLaunched) return;
+        isLaunched = true;
+        targetProgress = 1;
+        launchStartTime = performance.now();
+
+        if (activePill) updatePillVisuals(activePill, 1);
+
+        decksPanel.classList.add('launched');
+        accountChip.classList.add('launched');
+
+        openedTitle.textContent = activeDeckInfo.name;
+        openedSlides.textContent = `${activeDeckInfo.slides} · Live`;
+
+        setTimeout(() => {
+          if (isLaunched) {
+            deckOpenedView.classList.add('visible');
+          }
+        }, 900);
+      }
+
+      backHomeBtn.addEventListener('click', () => {
+        isLaunched = false;
+        isDragging = false;
+        progress = 0;
+        targetProgress = 0;
+        activePill = null;
+
+        // A fresh vehicle on the pad: re-light the engine back into its idle
+        engineStart = performance.now() + 300;
+        emitAcc = 0;
+        trailAcc = 0;
+        prevNozzle = null;
+
+        deckOpenedView.classList.remove('visible');
+        decksPanel.classList.remove('launched');
+        accountChip.classList.remove('launched');
+        resetAllPills();
+      });
+
+      // =====================================================
+      // MAIN 60FPS ANIMATION LOOP
+      // =====================================================
+      function render(now) {
+        const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+        lastNow = now;
+        const time = now / 1000;
+        const s = rocketScale;
+
+        // Spring return when not actively swiping
+        if (!isDragging && !isLaunched) {
+          const diff = targetProgress - progress;
+          if (Math.abs(diff) > 0.0005) {
+            progress += diff * 0.14;
+          } else {
+            progress = targetProgress;
+          }
+          if (activePill) {
+            updatePillVisuals(activePill, progress);
+            if (progress === 0) activePill = null;
+          }
+        }
+
+        // Launch continuation physics
+        let postFlightT = 0;
+        let postLaunchElapsed = 0;
+
+        if (isLaunched) {
+          progress += (1 - progress) * 0.22;
+          if (1 - progress < 0.002) progress = 1;
+          postLaunchElapsed = (now - launchStartTime) / 1000;
+          // Smooth accelerated exit of upper capsule out the upper-right
+          const exitT = Math.max(0, (postLaunchElapsed - 0.12) / 0.95);
+          postFlightT = exitT * exitT * 1.15;
+        }
+
+        // -----------------------------------------------------
+        // 1. WAVY HARD-EDGE COLOR BORDER (top-down from nose tip)
+        // -----------------------------------------------------
+        // Sweeps completely across rocket from p=0.00 to p=0.80
+        const colorP = Math.min(1, progress / 0.80);
+        const waveY = progress <= 0.001 ? -125 : -114 + colorP * 224;
+        // Organic wave amplitude: 0 at pure black rest, swells smoothly to crisp 6.2u wave
+        const ampEnv = Math.sin(Math.min(1, colorP) * Math.PI);
+        const waveAmp = progress <= 0.001 ? 0 : (2.6 + ampEnv * 4.4);
+        const wavePhase = now * 0.0046;
+
+        const wavyD = buildWavyClipPath(waveY, waveAmp, wavePhase);
+        wavyPathStage2.setAttribute('d', wavyD);
+        wavyPathStage1.setAttribute('d', wavyD);
+
+        // -----------------------------------------------------
+        // 2. LONG GRAVITY-TURN FLIGHT TRAJECTORY
+        // -----------------------------------------------------
+        const flightT = Math.pow(progress, 1.06) + postFlightT;
+        const pos = sampleTrajectory(flightT);
+        // Stands bolt upright on the pad, then pitches over into the gravity turn as it climbs
+        const pitch = smoothstep(0, 0.24, flightT);
+        const headingRad = pos.angleRad * pitch;
+        const angleDeg = (headingRad * 180) / Math.PI;
+
+        // Aerodynamic vibration only once the vehicle is actually climbing.
+        // Idling on the pad it stays rock steady.
+        const rumble = progress > 0.08 && postFlightT < 0.5
+          ? Math.min(1, (progress - 0.08) / 0.6) * 0.85
+          : 0;
+        const rx = rumble ? Math.sin(now * 0.09) * rumble : 0;
+        const ry = rumble ? Math.cos(now * 0.12) * rumble : 0;
+
+        // -----------------------------------------------------
+        // 3. HIGH-ALTITUDE BOOSTER DETACHMENT (progress >= 0.68)
+        // -----------------------------------------------------
+        const sepSwipe = Math.max(0, Math.min(1, (progress - SEP_START) / (1 - SEP_START)));
+        const sepExtra = isLaunched ? postLaunchElapsed * 1.45 : 0;
+        const sep = sepSwipe + sepExtra;
+
+        // Upper Crew Capsule (Stage 2) smoothly stays on primary flight path
+        const s2x = pos.x + rx;
+        const s2y = pos.y + ry;
+        stage2Group.setAttribute(
+          'transform',
+          `translate(${s2x.toFixed(2)}, ${s2y.toFixed(2)}) rotate(${angleDeg.toFixed(2)}) scale(${s.toFixed(4)})`
+        );
+
+        // Chick perks up subtly once revealed
+        const chickLift = Math.max(0, Math.min(1, (colorP - 0.24) / 0.22));
+        const chickY = 1.6 - chickLift * 1.6 + (chickLift > 0.5 ? Math.sin(now * 0.011) * 0.3 : 0);
+        chickGroup.setAttribute('transform', `translate(0, ${chickY.toFixed(2)})`);
+
+        // Booster nozzle exit + plume direction in screen space (drives smoke & light)
+        let nozX;
+        let nozY;
+        let nozAxisX;
+        let nozAxisY;
+
+        // Lower Booster Capsule (Stage 1): joined seamlessly until sep > 0, then detaches!
+        if (sep <= 0.001) {
+          stage1Group.setAttribute(
+            'transform',
+            `translate(${s2x.toFixed(2)}, ${s2y.toFixed(2)}) rotate(${angleDeg.toFixed(2)}) scale(${s.toFixed(4)})`
+          );
+          stage1Group.setAttribute('opacity', '1');
+          stage2ThrusterGroup.setAttribute('opacity', '0');
+          sepPuffGroup.setAttribute('opacity', '0');
+
+          nozAxisX = -Math.sin(headingRad);
+          nozAxisY = Math.cos(headingRad);
+          nozX = s2x + nozAxisX * 100 * s;
+          nozY = s2y + nozAxisY * 100 * s;
+        } else {
+          // Detach backward along rocket tail axis + gravity drop + gentle slow tumble
+          const tailDist = (Math.pow(sepSwipe, 1.35) * 86 + sepExtra * 115) * s;
+          const gravityDrop = (Math.pow(sepSwipe, 1.8) * 34 + sepExtra * sepExtra * 92) * s;
+
+          // Backward vector opposite rocket heading
+          const backX = -Math.sin(headingRad) * tailDist;
+          const backY = Math.cos(headingRad) * tailDist + gravityDrop;
+
+          // Freeze booster drift origin once upper stage accelerates away post-launch
+          const s1x = pos.x + backX - (postFlightT * 170 * s);
+          const s1y = pos.y + backY + (postFlightT * 110 * s);
+          const tumbleDeg = angleDeg + Math.pow(sepSwipe, 1.35) * 26 + sepExtra * 34;
+
+          const boosterFade = isLaunched
+            ? Math.max(0, 1 - Math.max(0, postLaunchElapsed - 0.15) * 0.95)
+            : 1;
+
+          stage1Group.setAttribute(
+            'transform',
+            `translate(${s1x.toFixed(2)}, ${s1y.toFixed(2)}) rotate(${tumbleDeg.toFixed(2)}) scale(${s.toFixed(4)})`
+          );
+          stage1Group.setAttribute('opacity', boosterFade.toFixed(3));
+
+          const tumbleRad = (tumbleDeg * Math.PI) / 180;
+          nozAxisX = -Math.sin(tumbleRad);
+          nozAxisY = Math.cos(tumbleRad);
+          nozX = s1x + nozAxisX * 100 * s;
+          nozY = s1y + nozAxisY * 100 * s;
+
+          // Reveal & ignite Stage 2 vacuum thruster as booster clears interstage
+          const s2Ignite = Math.min(1, sepSwipe * 2.2 + (isLaunched ? 1 : 0));
+          stage2ThrusterGroup.setAttribute('opacity', s2Ignite.toFixed(3));
+
+          const vacFlicker = 1 + Math.sin(now * 0.085) * 0.07;
+          const vacSX = (0.55 + s2Ignite * 0.55) * (isLaunched ? 1.15 : 1);
+          const vacSY = (0.35 + s2Ignite * 0.85) * vacFlicker * (isLaunched ? 1.45 : 1);
+          stage2FlameGroup.setAttribute(
+            'transform',
+            `translate(0, 1) scale(${vacSX.toFixed(3)}, ${vacSY.toFixed(3)})`
+          );
+
+          // Crisp cold-gas separation puff right between the two stages early in separation
+          const puffLife = Math.max(0, Math.min(1, sepSwipe * 2.6));
+          const puffOpacity = Math.sin(puffLife * Math.PI) * (isLaunched ? Math.max(0, 1 - postLaunchElapsed * 2.4) : 0.95);
+          if (puffOpacity > 0.01) {
+            const midX = (s2x + s1x) * 0.5 - Math.sin(headingRad) * (10 * s);
+            const midY = (s2y + s1y) * 0.5 + Math.cos(headingRad) * (10 * s);
+            const puffScale = (0.45 + puffLife * 1.45) * s;
+            sepPuffGroup.setAttribute('opacity', puffOpacity.toFixed(3));
+            sepPuffGroup.setAttribute(
+              'transform',
+              `translate(${midX.toFixed(1)}, ${midY.toFixed(1)}) rotate(${angleDeg.toFixed(1)}) scale(${puffScale.toFixed(3)})`
+            );
+          } else {
+            sepPuffGroup.setAttribute('opacity', '0');
+          }
+        }
+
+        // -----------------------------------------------------
+        // 4. STAGE 1 ENGINE: IDLES ON THE PAD, THROTTLES UP WITH THE SWIPE
+        // -----------------------------------------------------
+        const ignT = (now - engineStart) / 1000;
+        const ignite = ignT <= 0 ? 0 : 1 - Math.pow(1 - clamp01(ignT / 0.9), 3);
+        const ignFlash = ignT > 0 ? Math.exp(-Math.pow((ignT - 0.1) / 0.09, 2)) : 0;
+        const throttle = smoothstep(0, 0.5, progress);
+        const flick = 0.55 * noise1(time * 9) + 0.3 * noise1(time * 23 + 17) + 0.15 * noise1(time * 51 + 5);
+        const flickW = noise1(time * 31 + 41);
+        // Plume cuts off cleanly on separation (MECO)
+        const mecoFade = Math.max(0, 1 - sep * 3.2);
+        const burn = ignite * mecoFade;
+
+        let plumeLen = 0;
+        if (burn > 0.01) {
+          const sx = lerp(0.56, 1.1, throttle) * lerp(0.6, 1, ignite) * (1 + flickW * 0.04) * mecoFade;
+          const sy = lerp(0.4, 1.15, Math.pow(throttle, 1.1)) * ignite * (1 + flick * 0.09) * mecoFade;
+          plumeLen = 128 * sy * s;
+          boosterFlameGroup.setAttribute('opacity', (lerp(0.8, 1, throttle) * Math.min(1, ignite * 1.6) * mecoFade).toFixed(3));
+          boosterFlameGroup.setAttribute('transform', `translate(0, 99) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`);
+          machDiamonds.setAttribute('opacity', lerp(0.22, 1, throttle).toFixed(3));
+        } else {
+          boosterFlameGroup.setAttribute('opacity', '0');
+          boosterFlameGroup.setAttribute('transform', 'translate(0, 99) scale(0, 0)');
+        }
+
+        // -----------------------------------------------------
+        // 5. EXHAUST LIGHT: GROUND POOL, PLUME HALO, HORIZON WASH
+        // -----------------------------------------------------
+        const hN = Math.max(0, groundY - nozY); // nozzle height above the pad
+        const engineLight = burn * lerp(0.62, 1, throttle) * (1 + flick * 0.13) + ignFlash * 0.6;
+        // Irradiance on the pad drops off with the square of the plume's height above it
+        const groundCouple = 1 / (1 + Math.pow(hN / (70 * s), 2));
+        const airCouple = lerp(0.28, 1, 1 / (1 + Math.pow(hN / (260 * s), 2)));
+        const groundLight = engineLight * groundCouple;
+
+        // Effective light source sits a little way down the plume
+        const lx = nozX + nozAxisX * plumeLen * 0.28;
+        const ly = Math.min(nozY + nozAxisY * plumeLen * 0.28, groundY - 3 * s);
+
+        drawLight({
+          gx: lx,
+          x: lx,
+          y: ly,
+          ground: 1.5 * groundLight,
+          poolRadius: (230 + 80 * throttle) * s + hN * 1.4,
+          air: 0.5 * engineLight * airCouple,
+          haloRadius: (260 + 120 * throttle) * s,
+          wash: engineLight * (0.16 * groundCouple + 0.45 * smokeScatter),
+          washRadius: Math.max(vw * 0.4, 460 * s)
+        });
+
+        // The engine's own light catching the skirt and fins (strongest while the pad bounces it back)
+        const underglow = burn * (0.42 + 0.3 * throttle) * (1 + flick * 0.12) + groundLight * 0.25 + ignFlash * 0.35;
+        boosterUnderglow.setAttribute('opacity', clamp01(underglow).toFixed(3));
+
+        // -----------------------------------------------------
+        // 6. EXHAUST SMOKE: PILES UP AROUND THE PAD, TRAILS THE CLIMB
+        // -----------------------------------------------------
+        // Pad smoke only while the plume still reaches the ground
+        const padReach = clamp01(1 - hN / (plumeLen * 1.5 + 36 * s));
+        const padContact = clamp01(1 - hN / (60 * s));
+        const burst = ignT > 0 ? Math.exp(-ignT / 0.55) : 0; // ignition whoomph
+        const emitRate = burn * padReach * (18 + 36 * throttle) + burst * 30 * padContact;
+        emitAcc += emitRate * dt;
+        let spawned = 0;
+        while (emitAcc >= 1 && spawned < 8) {
+          emitAcc -= 1;
+          spawned++;
+          spawnPadSmoke(nozX, throttle);
+        }
+        if (spawned >= 8) emitAcc = 0;
+
+        // Thin exhaust trail laid down by distance travelled while the booster climbs
+        if (prevNozzle && burn > 0.25 && hN > 26 * s) {
+          const mdx = nozX - prevNozzle.x;
+          const mdy = nozY - prevNozzle.y;
+          const md = Math.hypot(mdx, mdy);
+          if (mdy < -0.01 && md > 0) {
+            trailAcc += md;
+            const spacing = 8 * s;
+            let n = 0;
+            while (trailAcc >= spacing && n < 40) {
+              trailAcc -= spacing;
+              n++;
+              const back = Math.min(1, trailAcc / md);
+              const tx = nozX - mdx * back + nozAxisX * plumeLen * 0.6;
+              const ty = nozY - mdy * back + nozAxisY * plumeLen * 0.6;
+              // Below the pad surface the ground-deflected smoke already covers it
+              if (ty < groundY - 4 * s) spawnTrailSmoke(tx, ty, nozAxisX, nozAxisY);
+            }
+            if (n >= 40) trailAcc = 0;
+          }
+        }
+        prevNozzle = { x: nozX, y: nozY };
+
+        updateSmoke(dt, nozX);
+
+        const smokeLight = {
+          x: lx,
+          y: ly,
+          radius: (320 + 110 * throttle) * s,
+          gain: Math.min(1.3, engineLight * airCouple * 1.25 + groundLight * 0.3)
+        };
+        drawSmokeLayer(smokeBackCtx, smokeBackCanvas, false, smokeLight);
+        drawSmokeLayer(smokeFrontCtx, smokeFrontCanvas, true, smokeLight);
+
+        requestAnimationFrame(render);
+      }
+
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>

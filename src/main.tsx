@@ -2,6 +2,7 @@ import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter'
 import '@fontsource/instrument-serif'
+import '@fontsource/cormorant-garamond/500.css'
 import './styles.css'
 import { DeckScreen } from './app/DeckScreen'
 import { HomeScreen } from './app/HomeScreen'
@@ -34,7 +35,8 @@ function App() {
   }, [])
   return (
     <>
-      <BrainStage />
+      {/* Hidden behind the home screen's rocket, so it loads but does not draw until a deck opens. */}
+      <BrainStage paused={route.name !== 'deck'} />
       {route.name === 'deck' ? (
         <DeckScreen key={route.deckId} deckId={route.deckId} view={route.view} />
       ) : (

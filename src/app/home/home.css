@@ -1,0 +1,762 @@
+/* The home screen: the cover screen design (ai_studio_code.html), scoped to .rocket-home. */
+
+.rocket-home {
+  /* Near black, with only a trace of night-sky blue low around the pad */
+  --bg-deep: #010103;
+  --bg-mid: #03050b;
+  --bg-glow: #070d1a;
+  --glass-bg: rgb(11 20 42 / 72%);
+  --glass-border: rgb(255 255 255 / 10%);
+  --text-primary: #f4f6fb;
+  --text-muted: rgb(216 224 242 / 56%);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  background: radial-gradient(ellipse 72% 58% at 48% 82%, var(--bg-glow) 0%, var(--bg-mid) 46%, var(--bg-deep) 100%);
+  color: var(--text-primary);
+  font-family:
+    'Inter Variable',
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Subtle depth vignette & horizon grounding plane */
+.rocket-home::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 90% 22% at 50% 102%, rgb(2 4 10 / 85%) 0%, rgb(2 4 10 / 0%) 78%),
+    radial-gradient(ellipse 55% 45% at 78% 18%, rgb(28 56 110 / 6%) 0%, transparent 72%);
+}
+
+/* Once the rocket has gone, the screen dims into the deck. */
+.rocket-home.leaving {
+  animation: rocket-home-out 0.38s ease forwards;
+}
+
+@keyframes rocket-home-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Exhaust light + smoke layers (canvas, redrawn every frame) */
+.rocket-home .fx-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Exhaust light is additive: it brightens the night scene instead of painting over it */
+.rocket-home .fx-light {
+  mix-blend-mode: screen;
+}
+
+/* Full-screen vector stage for long flight trajectory */
+.rocket-home .sky-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* Subtle chick blink */
+.rocket-home .chick-lid {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: chick-blink 5.2s ease-in-out infinite;
+}
+
+@keyframes chick-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(0);
+  }
+
+  95.5%,
+  97.5% {
+    transform: scaleY(1);
+  }
+}
+
+/* =========================================
+   COLLAPSIBLE DECKS MENU
+   ========================================= */
+.rocket-home .decks-panel {
+  position: fixed;
+  top: max(clamp(18px, 3.6vh, 36px), env(safe-area-inset-top));
+  left: max(clamp(18px, 3.6vw, 44px), env(safe-area-inset-left));
+  z-index: 20;
+  width: min(326px, calc(100vw - 36px));
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: 22px;
+  background: var(--glass-bg);
+  box-shadow:
+    0 24px 60px rgb(0 0 0 / 44%),
+    inset 0 1px 0 rgb(255 255 255 / 7%);
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  transition:
+    width 0.38s var(--ease-out),
+    border-radius 0.38s var(--ease-out),
+    opacity 0.4s ease,
+    transform 0.45s var(--ease-out);
+}
+
+.rocket-home .decks-panel.collapsed {
+  width: 148px;
+  border-radius: 999px;
+}
+
+.rocket-home .decks-panel.launched {
+  opacity: 0;
+  transform: translateY(-12px) scale(0.97);
+  pointer-events: none;
+}
+
+.rocket-home .decks-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 14px 14px 20px;
+  cursor: pointer;
+  outline: none;
+}
+
+.rocket-home .decks-header:focus-visible .collapse-btn {
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 35%);
+}
+
+.rocket-home .decks-panel.collapsed .decks-header {
+  padding: 9px 9px 9px 18px;
+}
+
+.rocket-home .decks-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.rocket-home .decks-title {
+  margin: 0;
+  color: #fff;
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
+}
+
+.rocket-home .decks-panel.collapsed .decks-title {
+  font-size: 23px;
+}
+
+.rocket-home .decks-count {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transition: opacity 0.2s ease;
+}
+
+.rocket-home .decks-panel.collapsed .decks-count {
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.rocket-home .collapse-btn {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgb(255 255 255 / 11%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 5%);
+  color: rgb(255 255 255 / 80%);
+  transition: background 0.2s ease;
+}
+
+.rocket-home .collapse-btn svg {
+  width: 13px;
+  height: 13px;
+  transition: transform 0.35s var(--ease-out);
+}
+
+.rocket-home .decks-panel.collapsed .collapse-btn svg {
+  transform: rotate(180deg);
+}
+
+.rocket-home .decks-body-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 0.38s var(--ease-out),
+    opacity 0.24s ease;
+}
+
+.rocket-home .decks-panel.collapsed .decks-body-wrap {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rocket-home .decks-body {
+  overflow: hidden;
+}
+
+.rocket-home .decks-body-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 14px 16px;
+}
+
+.rocket-home .decks-hint,
+.rocket-home .decks-notice,
+.rocket-home .decks-error {
+  margin: 0;
+  padding-left: 6px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.rocket-home .decks-notice {
+  color: rgb(167 243 208 / 85%);
+}
+
+.rocket-home .decks-error {
+  color: #fca5a5;
+}
+
+.rocket-home .decks-intro {
+  margin: 0;
+  padding: 0 6px 2px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* New deck and Import: quiet glass pills, in the Sign in chip's style */
+.rocket-home .decks-actions {
+  display: flex;
+  gap: 8px;
+  padding-left: 2px;
+}
+
+.rocket-home .ghost-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 5%);
+  color: rgb(244 246 251 / 84%);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.rocket-home .ghost-pill svg {
+  width: 12px;
+  height: 12px;
+}
+
+.rocket-home .ghost-pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The list scrolls inside the panel when it is longer than the screen */
+.rocket-home .decks-scroll {
+  max-height: calc(100dvh - 250px);
+  min-height: 0;
+  margin: 0 -8px 0 0;
+  padding-right: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgb(255 255 255 / 14%) transparent;
+  scrollbar-width: thin;
+}
+
+.rocket-home .deck-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rocket-home .decks-group {
+  margin-top: 12px;
+}
+
+.rocket-home .decks-group-title {
+  margin: 0 0 4px;
+  padding-left: 6px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.rocket-home .trash-toggle {
+  margin: 0 0 2px;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+/* =========================================
+   SWIPEABLE DECK NAME (no pill, no border)
+   ========================================= */
+.rocket-home .deck-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 50px;
+}
+
+.rocket-home .deck-swipe {
+  --swipe: 0;
+
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 7px 6px;
+  border-radius: 12px;
+  outline: none;
+  cursor: grab;
+  /* Up and down still scroll the list; sideways is the swipe. */
+  touch-action: pan-y;
+}
+
+.rocket-home .deck-item.trashed .deck-swipe {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.rocket-home .deck-swipe.dragging {
+  cursor: grabbing;
+}
+
+.rocket-home .deck-swipe:focus-visible {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%);
+}
+
+/* The name follows the swipe and fades as the rocket takes over */
+.rocket-home .deck-swipe-label,
+.rocket-home .deck-meta {
+  opacity: max(0, calc(1 - var(--swipe) * 1.45));
+  transform: translate3d(calc(var(--swipe) * 46px), 0, 0);
+  will-change: opacity, transform;
+}
+
+.rocket-home .deck-swipe-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.rocket-home .deck-name {
+  overflow: hidden;
+  color: #f2f5fc;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rocket-home .deck-meta {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ››› glows and swells one after another, left to right */
+.rocket-home .swipe-chevrons {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  color: rgb(236 228 210 / 92%);
+}
+
+.rocket-home .swipe-chevrons span {
+  display: inline-block;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.24;
+  transform-origin: 50% 55%;
+  animation: chevron-glow 2.4s ease-in-out infinite;
+}
+
+.rocket-home .swipe-chevrons span:nth-child(2) {
+  animation-delay: 0.24s;
+}
+
+.rocket-home .swipe-chevrons span:nth-child(3) {
+  animation-delay: 0.48s;
+}
+
+@keyframes chevron-glow {
+  0%,
+  62%,
+  100% {
+    opacity: 0.24;
+    transform: scale(1);
+    text-shadow: none;
+  }
+
+  22% {
+    opacity: 0.95;
+    transform: scale(1.38);
+    text-shadow:
+      0 0 5px rgb(255 214 150 / 70%),
+      0 0 12px rgb(234 179 56 / 35%);
+  }
+}
+
+/* Mid-swipe the cue lights up in full */
+.rocket-home .deck-swipe[data-swiping] .swipe-chevrons span {
+  opacity: 0.95;
+  transform: scale(1.2);
+  text-shadow:
+    0 0 6px rgb(255 214 150 / 75%),
+    0 0 14px rgb(234 179 56 / 40%);
+  animation: none;
+}
+
+/* The three-dot menu button */
+.rocket-home .deck-dots {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgb(255 255 255 / 45%);
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
+}
+
+.rocket-home .deck-dots svg {
+  width: 15px;
+  height: 15px;
+}
+
+.rocket-home .deck-dots[aria-expanded='true'] {
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+}
+
+.rocket-home .deck-dots:focus-visible,
+.rocket-home .ghost-pill:focus-visible,
+.rocket-home .account-chip:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 35%);
+  outline-offset: 2px;
+}
+
+/* Minimal Sign in / account chip */
+.rocket-home .account-chip {
+  position: fixed;
+  top: max(clamp(20px, 3.8vh, 38px), env(safe-area-inset-top));
+  right: max(clamp(18px, 3.6vw, 40px), env(safe-area-inset-right));
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(220px, calc(100vw - 36px));
+  height: 38px;
+  padding: 0 15px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 999px;
+  background: rgb(11 20 42 / 54%);
+  color: rgb(244 246 251 / 84%);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    opacity 0.4s ease;
+}
+
+.rocket-home .account-chip:has(.account-photo) {
+  padding-left: 5px;
+}
+
+.rocket-home .account-chip:disabled {
+  cursor: default;
+}
+
+.rocket-home .account-chip.launched,
+.rocket-home .account-slot.launched .account-error {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rocket-home .account-photo {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.rocket-home .account-initial {
+  display: grid;
+  place-items: center;
+  background: rgb(234 179 56 / 22%);
+  color: #f5d48a;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rocket-home .account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rocket-home .account-error {
+  position: fixed;
+  top: calc(max(clamp(20px, 3.8vh, 38px), env(safe-area-inset-top)) + 46px);
+  right: max(clamp(18px, 3.6vw, 40px), env(safe-area-inset-right));
+  z-index: 20;
+  max-width: 260px;
+  margin: 0;
+  color: #fca5a5;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: right;
+}
+
+/* Hover only where there is a real pointer: on a touch screen it sticks after a tap. */
+@media (hover: hover) {
+  .rocket-home .collapse-btn:hover,
+  .rocket-home .decks-header:hover .collapse-btn {
+    background: rgb(255 255 255 / 12%);
+  }
+
+  .rocket-home .deck-swipe:hover .swipe-chevrons {
+    color: #fff;
+  }
+
+  .rocket-home .deck-dots:hover {
+    background: rgb(255 255 255 / 8%);
+    color: rgb(255 255 255 / 85%);
+  }
+
+  .rocket-home .ghost-pill:hover:not(:disabled) {
+    border-color: rgb(255 255 255 / 20%);
+    background: rgb(255 255 255 / 10%);
+  }
+
+  .rocket-home .trash-toggle:hover {
+    color: rgb(244 246 251 / 84%);
+  }
+
+  .rocket-home .account-chip:hover:not(:disabled) {
+    border-color: rgb(255 255 255 / 20%);
+    background: rgb(22 36 70 / 72%);
+  }
+}
+
+@media (max-width: 720px) {
+  .rocket-home .decks-panel {
+    top: max(16px, env(safe-area-inset-top));
+    left: max(16px, env(safe-area-inset-left));
+    width: calc(100vw - 32px);
+  }
+
+  .rocket-home .account-chip {
+    top: auto;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+
+  .rocket-home .account-error {
+    top: auto;
+    right: 16px;
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 46px);
+  }
+
+  /* Leave the lower part of a phone screen to the rocket */
+  .rocket-home .decks-scroll {
+    max-height: calc(52dvh - 120px);
+  }
+}
+
+/* Short screens, like a phone held sideways */
+@media (max-height: 520px) {
+  .rocket-home .decks-scroll {
+    max-height: calc(100dvh - 190px);
+  }
+}
+
+@media (pointer: coarse) {
+  .rocket-home .deck-dots {
+    width: 40px;
+    height: 40px;
+  }
+
+  .rocket-home .ghost-pill {
+    height: 36px;
+    padding: 0 15px;
+    font-size: 13px;
+  }
+
+  .rocket-home .deck-name {
+    font-size: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rocket-home .swipe-chevrons span {
+    opacity: 0.6;
+    animation: none;
+  }
+}
+
+/* =========================================
+   DROPDOWN MENU (drawn on top of the page)
+   ========================================= */
+.pop-menu {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 176px;
+  padding: 6px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 16px;
+  background: rgb(11 20 42 / 86%);
+  box-shadow:
+    0 18px 48px rgb(0 0 0 / 46%),
+    inset 0 1px 0 rgb(255 255 255 / 7%);
+  font-family:
+    'Inter Variable',
+    Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  animation: pop-menu-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes pop-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.pop-menu-heading {
+  max-width: 240px;
+  margin-bottom: 4px;
+  padding: 8px 12px 9px;
+  overflow: hidden;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+  color: rgb(216 224 242 / 56%);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pop-menu button {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgb(244 246 251 / 88%);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.pop-menu button:focus-visible {
+  background: rgb(255 255 255 / 9%);
+}
+
+.pop-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pop-menu button[data-danger] {
+  color: #ff9a85;
+}
+
+@media (hover: hover) {
+  .pop-menu button:hover:not(:disabled) {
+    background: rgb(255 255 255 / 9%);
+  }
+}
+
+@media (pointer: coarse) {
+  .pop-menu button {
+    height: 44px;
+    font-size: 14px;
+  }
+}
