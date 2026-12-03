@@ -8,7 +8,7 @@
   }
 
   .deck-bar-button:hover:not(:disabled) {
-    background: rgb(40 56 100 / 80%);
+    background: var(--glass-hover);
   }
 }
 
@@ -63,12 +63,12 @@
     system-ui,
     sans-serif;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
 }
 
 .deck-bar-button:active:not(:disabled) {
-  background: rgb(40 56 100 / 80%);
+  background: var(--glass-hover);
 }
 
 .deck-bar-button:disabled {
@@ -103,7 +103,7 @@
   padding: 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: rgb(4 10 26 / 40%);
+  background: rgb(0 0 0 / 40%);
 }
 
 .deck-notice-body {

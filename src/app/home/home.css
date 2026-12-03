@@ -5,8 +5,8 @@
   --bg-deep: #010103;
   --bg-mid: #03050b;
   --bg-glow: #070d1a;
-  --glass-bg: rgb(11 20 42 / 72%);
-  --glass-border: rgb(255 255 255 / 10%);
+  --glass-bg: var(--glass-solid);
+  --glass-border: var(--glass-edge);
   --text-primary: #f4f6fb;
   --text-muted: rgb(216 224 242 / 56%);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -112,8 +112,8 @@
   box-shadow:
     0 24px 60px rgb(0 0 0 / 44%),
     inset 0 1px 0 rgb(255 255 255 / 7%);
-  -webkit-backdrop-filter: blur(22px);
-  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   transition:
     width 0.38s var(--ease-out),
     border-radius 0.38s var(--ease-out),
@@ -521,15 +521,15 @@
   padding: 0 15px;
   border: 1px solid rgb(255 255 255 / 10%);
   border-radius: 999px;
-  background: rgb(11 20 42 / 54%);
+  background: var(--glass);
   color: rgb(244 246 251 / 84%);
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   transition:
     background 0.2s ease,
     border-color 0.2s ease,
@@ -613,7 +613,7 @@
 
   .rocket-home .account-chip:hover:not(:disabled) {
     border-color: rgb(255 255 255 / 20%);
-    background: rgb(22 36 70 / 72%);
+    background: var(--glass-hover);
   }
 }
 
@@ -685,7 +685,7 @@
   padding: 6px;
   border: 1px solid rgb(255 255 255 / 10%);
   border-radius: 16px;
-  background: rgb(11 20 42 / 86%);
+  background: var(--glass-solid);
   box-shadow:
     0 18px 48px rgb(0 0 0 / 46%),
     inset 0 1px 0 rgb(255 255 255 / 7%);
@@ -695,8 +695,8 @@
     -apple-system,
     BlinkMacSystemFont,
     sans-serif;
-  -webkit-backdrop-filter: blur(22px);
-  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   animation: pop-menu-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 

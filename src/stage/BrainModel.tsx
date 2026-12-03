@@ -15,7 +15,8 @@ import {
 } from './materials'
 import { SETTLE, useModelMotion, useShownFocus, type MovingPart } from './useModelMotion'
 
-const MODEL_URL = '/models/brain.glb'
+// Versioned by content (see vite.config.ts): /models/ is cached as immutable, so a changed model needs a new address.
+const MODEL_URL = `/models/brain.glb?v=${__BRAIN_MODEL_VERSION__}`
 useGLTF.preload(MODEL_URL)
 
 interface Structure {

@@ -7,7 +7,7 @@
   --ink-grey: #a7b0c0;
   --ink-black: #0b0e14;
   --select: #8fb4ff;
-  --panel: rgb(10 20 48 / 62%);
+  --panel: var(--glass);
 }
 
 /* Text boxes */
@@ -308,8 +308,8 @@
     500 13px/1 'Inter Variable',
     system-ui,
     sans-serif;
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
 }
 
 .input-toggle {
@@ -445,8 +445,8 @@
     sans-serif;
   cursor: pointer;
   pointer-events: auto;
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   transition:
     background-color 0.15s,
     border-color 0.15s;
@@ -550,7 +550,7 @@
   padding: 0 8px;
   border: 1.5px solid var(--select);
   border-radius: 8px;
-  background: rgb(5 10 26 / 80%);
+  background: var(--glass-field);
   color: var(--ink-white);
   font:
     500 12px/1 'Inter Variable',
@@ -710,7 +710,7 @@
 
 .tool-swatch[aria-checked='true'] .swatch {
   box-shadow:
-    0 0 0 2px rgb(10 20 48),
+    0 0 0 2px rgb(12 12 14),
     0 0 0 3.5px var(--ink-white);
 }
 
@@ -783,9 +783,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
-  background: rgb(4 10 26 / 58%);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+  background: var(--glass-scrim);
+  -webkit-backdrop-filter: blur(14px) saturate(120%);
+  backdrop-filter: blur(14px) saturate(120%);
 }
 
 .password-modal {
@@ -793,12 +793,12 @@
   margin: auto;
   width: min(390px, 100%);
   padding: 24px;
-  border: 1px solid rgb(255 255 255 / 16%);
+  border: 1px solid var(--glass-edge);
   border-radius: 20px;
-  background: linear-gradient(155deg, rgb(18 30 68 / 86%), rgb(10 18 42 / 92%));
+  background: var(--glass-dialog);
   box-shadow:
     0 24px 64px rgb(0 0 0 / 55%),
-    inset 0 1px 0 rgb(255 255 255 / 14%);
+    var(--glass-shine);
   color: var(--ink-white);
   font:
     400 13.5px/1.45 'Inter Variable',
@@ -830,7 +830,7 @@
   padding: 0 12px;
   border: 1px solid rgb(255 255 255 / 20%);
   border-radius: 10px;
-  background: rgb(5 11 28 / 75%);
+  background: var(--glass-field);
   color: var(--ink-white);
   font:
     500 14px/1 'Inter Variable',
@@ -922,7 +922,7 @@
   padding: 10px 12px;
   border: 1px solid rgb(255 255 255 / 14%);
   border-radius: 10px;
-  background: rgb(5 11 28 / 60%);
+  background: var(--glass-field);
 }
 
 .conflict-version h3 {
@@ -1241,9 +1241,9 @@ html[data-fold='cover'] .password-modal {
   padding: 5px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid var(--glass-edge);
   border-radius: 14px;
-  background: rgb(12 20 42 / 88%);
+  background: var(--glass-solid);
   box-shadow:
     0 18px 50px rgb(0 0 0 / 45%),
     inset 0 1px 0 rgb(255 255 255 / 7%);
@@ -1252,8 +1252,8 @@ html[data-fold='cover'] .password-modal {
     500 13px/1.2 'Inter Variable',
     system-ui,
     sans-serif;
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   animation: tool-menu-in 0.14s ease-out;
   user-select: none;
   -webkit-user-select: none;
@@ -1339,19 +1339,19 @@ html[data-fold='cover'] .password-modal {
   flex-direction: column;
   width: min(370px, calc(100vw - 32px));
   max-height: min(calc(100dvh - 96px), 760px);
-  border: 1px solid rgb(255 255 255 / 16%);
+  border: 1px solid var(--glass-edge);
   border-radius: 20px;
-  background: linear-gradient(155deg, rgb(18 30 68 / 88%), rgb(10 18 42 / 94%));
+  background: var(--glass-dialog);
   box-shadow:
     0 24px 64px rgb(0 0 0 / 50%),
-    inset 0 1px 0 rgb(255 255 255 / 14%);
+    var(--glass-shine);
   color: var(--ink-white);
   font:
     400 13.5px/1.45 'Inter Variable',
     system-ui,
     sans-serif;
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
 }
 
 .model-panel[data-side='left'] {
