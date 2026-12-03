@@ -173,7 +173,7 @@ function DeckNotice() {
   } else if (status === 'denied' && guest) {
     body = (
       <Notice title="Can’t open this deck">
-        Your guest access to it has ended, or the link is wrong. Ask the owner for a new invite.
+        Your guest access to it has ended, or the link is wrong. Ask the owner for the current guest link and password.
       </Notice>
     )
   } else if (status === 'denied') {

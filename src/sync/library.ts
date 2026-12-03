@@ -63,7 +63,7 @@ export interface DeckLists {
 
 /**
  * Follows the decks this person owns and the ones others share with them to edit. A guest owns
- * none, and has only the decks they redeemed an invite to.
+ * none, and has only the decks they joined with a guest link.
  */
 export function watchDecks(
   user: AuthUser,

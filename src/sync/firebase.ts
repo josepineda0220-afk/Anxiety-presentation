@@ -75,8 +75,8 @@ export interface AuthUser {
   name: string
   photoUrl: string | null
   /**
-   * An anonymous account, made to redeem a guest invite. Guests can edit the decks they were
-   * invited to and nothing else: without a verified email the rules let them create nothing.
+   * An anonymous account, made to join a deck through its guest link, one per device. Guests can
+   * edit the decks they joined and nothing else: without a verified email the rules let them create nothing.
    */
   isGuest: boolean
 }
@@ -102,7 +102,7 @@ export async function signInWithGoogle(): Promise<SignInResult> {
 
 /**
  * Signs in as a guest: an anonymous account, kept on this device like any sign-in. It has no
- * access to anything until it redeems an invite (see invites.ts).
+ * access to anything until it joins a deck with a guest link and password (see invites.ts).
  */
 export async function signInAsGuest(): Promise<SignInResult> {
   const firebase = getFirebase()

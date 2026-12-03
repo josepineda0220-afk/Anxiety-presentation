@@ -212,13 +212,19 @@
   font-weight: 600;
 }
 
-/* Guest invites: the join screen, and the password shown once to the owner. */
+/* Guests: the join screen, and the guest link's password shown once to the owner. */
 .join-screen {
   background: #010103;
 }
 
 .join-form {
+  display: grid;
+  gap: 8px;
   width: 100%;
+}
+
+.join-form .share-add {
+  margin-top: 0;
 }
 
 .join-code,
@@ -229,6 +235,10 @@
 
 .invite-code {
   font-size: 18px;
+}
+
+.share-confirm .password-actions {
+  margin-top: 8px;
 }
 
 .share-warning {

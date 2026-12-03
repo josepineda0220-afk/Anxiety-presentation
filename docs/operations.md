@@ -13,14 +13,15 @@ In the [Firebase console](https://console.firebase.google.com):
 3. **Firestore** (`console.firebase.google.com/project/<project-id>/firestore`): Create database, in production
    mode. The location cannot be changed later.
 4. **Authentication** (`…/project/<project-id>/authentication`): Get started → Sign-in method. Enable **Google**
-   and set the support email. Enable **Anonymous** too: guests (people invited without a Google account) sign in
-   that way. An anonymous account can reach nothing until it redeems an invite. Under Settings → Authorized domains, the project's `web.app` and `firebaseapp.com`
-   domains and `localhost` are listed by default. Add any custom domain.
+   and set the support email. Enable **Anonymous** too: guests (people without a Google account) sign in that way,
+   once per device. An anonymous account can reach nothing until it joins a deck with its guest link and
+   password. Under Settings → Authorized domains, the project's `web.app` and `firebaseapp.com` domains and
+   `localhost` are listed by default. Add any custom domain.
 5. **App Check** (`…/project/<project-id>/appcheck`). Register the web app with **reCAPTCHA Enterprise**. In Google Cloud console →
    Security → reCAPTCHA, the key's allowed domains must include `<project-id>.web.app`,
    `<project-id>.firebaseapp.com` and `localhost`. Put the site key in `.env`. Turn on enforcement for Cloud
-   Firestore and Authentication once the deployed app works. **Enforcement is required once guest invites are in
-   use**: it keeps scripts from making anonymous accounts in bulk to guess invite passwords.
+   Firestore and Authentication once the deployed app works. **Enforcement is required once guest links are in
+   use**: it keeps scripts from making anonymous accounts in bulk to guess guest link passwords.
 6. Set the project id in `.firebaserc` (`"default"`), then deploy as described below.
 
 ## Configuration
@@ -68,9 +69,9 @@ npx firebase deploy --only hosting           # the app; builds first from .env
 fields that the old rules reject. Open the deployed app after each deploy and check that a deck opens and saves.
 
 The Content-Security-Policy in `firebase.json` is **enforced**, not report-only: it is what keeps an injected script
-from reading a guest's invite password as it is typed. After a deploy that changes what the app loads (a new
+from reading a guest link password as it is typed. After a deploy that changes what the app loads (a new
 Google endpoint, font or image host), open the browser console and check for `Content-Security-Policy` errors while
-signing in, opening a deck and joining with an invite.
+signing in, opening a deck and joining with a guest link.
 
 `index.html` is served with `Cache-Control: no-cache`, so a new deploy reaches every browser on its next load.
 Hashed assets under `/assets/` are cached for a year.
@@ -79,13 +80,15 @@ Hashed assets under `/assets/` are cached for a year.
 
 - **Signing in** uses Google accounts. Nobody needs an account to watch a deck shared by link.
 - **Editors** are named by email address in a deck's card, so a person can be invited before they first sign in.
-- **Guests** have no Google account. The owner makes an invite (a link and a one-time password) and sends the two
-  separately. The guest's anonymous account lives in their browser only; if they leave or clear the site's data,
-  they need a new invite. The owner can remove a guest at any time.
-- **Invite passwords are never stored or logged anywhere readable**, not even in the Firebase console in readable
-  form before use: only a salted SHA-256 hash, in `decks/{deckId}/inviteSecrets`, which the rules let no client
-  read. Never paste an invite password into an issue, a chat, a log or a tool; if one is exposed before use,
-  cancel the invite and make a new one.
+- **Guests** have no Google account. The owner makes the deck's guest link, gets its password once, and sends the
+  two separately. A guest joins from each device with their name and the password; each device is its own
+  anonymous account, listed separately for the owner. The link keeps working until the owner resets it or turns
+  it off. Removing a guest's device ends its access, but they can join again while they still have the link and
+  password: remove them **and** reset the link to keep someone out.
+- **Guest link passwords are never stored or logged anywhere readable**: only a salted SHA-256 hash, in
+  `decks/{deckId}/inviteSecrets`, which the rules let no client read. A guest's device holds the password in
+  `decks/{deckId}/joins/{uid}` (also unreadable) only for the moment of joining, then deletes it. Never paste a
+  guest link password into an issue, a chat, a log or a tool; if one is exposed, reset the link.
 - **Retired secrets:** git history still holds the old shared edit password and encryption key from before
   sign-in (`VITE_EDIT_PASSWORD`, `VITE_DECK_ENCRYPTION_KEY`, commit `5b6e0f0`). Nothing uses them now. Never reuse
   them, anywhere.

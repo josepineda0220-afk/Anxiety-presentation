@@ -190,7 +190,7 @@ function AccountChip({ launched }: { launched: boolean }) {
         label="Account"
         heading={
           user.isGuest
-            ? 'Guest on this device. Leaving ends your access; you’d need a new invite.'
+            ? 'Guest on this device. Leaving ends your access here; you’d need the guest link and password again.'
             : (user.email ?? user.name ?? undefined)
         }
         items={[
@@ -363,9 +363,7 @@ function DeckLibrary({
       {!decks && !problem && <p className="decks-hint">Loading your decks…</p>}
       {decks && (
         <div className="decks-scroll">
-          {guest && shared.length === 0 && (
-            <p className="decks-hint">No decks here. Open an invite link to join one.</p>
-          )}
+          {guest && shared.length === 0 && <p className="decks-hint">No decks here. Open a guest link to join one.</p>}
           {!guest && owned.length === 0 && (
             <p className="decks-hint">No decks yet. Make a new one, or import a .deck file.</p>
           )}

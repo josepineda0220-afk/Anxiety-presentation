@@ -37,7 +37,7 @@ stays on one line and swipes sideways, or `wrap`. Desktop styles never depend on
 
 | Module       | Responsibility                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/`   | Routing (`/` is the home screen, `/d/{deckId}` a deck, `/join` a guest invite), the join screen, the home screen (its rocket scene and deck menus in `src/app/home/`), the deck screen and its bar, the share and title dialogs, and Google sign-in.                                                                                                                                      |
+| `src/app/`   | Routing (`/` is the home screen, `/d/{deckId}` a deck, `/join` a deck's guest link), the join screen, the home screen (its rocket scene and deck menus in `src/app/home/`), the deck screen and its bar, the share and title dialogs, and Google sign-in.                                                                                                                                 |
 | `src/stage/` | React Three Fiber scene. `BrainModel` draws the brain and `UploadedModel` an imported model, both moved by `useModelMotion` (framing, idle turn, turning by hand, pulling apart, side shift); `Backdrop` draws the backdrop and particle field; `materials` implements the glass shell and the glow; `useStageGestures` and `gestures` handle turning, pinching, swiping and double taps. |
 | `src/brain/` | The built-in brain model: its parts and paths, with names matching nodes in `brain.glb`, and `planFocus`, the camera framing for any combination of a model's parts.                                                                                                                                                                                                                      |
 | `src/model/` | What any model offers slides (`catalog`), the open deck's model and its file (`modelStore`), and reading an imported glTF file and its parts (`gltfParts`).                                                                                                                                                                                                                               |
@@ -61,9 +61,10 @@ Decks are stored as plain data in Cloud Firestore. HTTPS protects them in transi
 | `decks/{deckId}/versions/{seq}`         | Append-only snapshots of the whole deck                                                  |
 | `decks/{deckId}/models/{id}`            | A model's parts: ids, names in the file, the names and glow colours people gave them     |
 | `decks/{deckId}/models/{id}/chunks/{n}` | An imported model's glTF file, in pieces of up to 900 KB, written once                   |
-| `decks/{deckId}/invites/{id}`           | A guest invite: label, who made it, when it expires                                      |
-| `decks/{deckId}/inviteSecrets/{id}`     | The invite's salt and salted password hash; once used, who used it. Never readable       |
-| `decks/{deckId}/guests/{uid}`           | A guest, and the invite they joined with                                                 |
+| `decks/{deckId}/invites/{id}`           | The guest link: who made it and when                                                     |
+| `decks/{deckId}/inviteSecrets/{id}`     | The guest link's salt and salted password hash. Never readable                           |
+| `decks/{deckId}/joins/{uid}`            | A guest's password, only for the moment of joining from a device. Never readable         |
+| `decks/{deckId}/guests/{uid}`           | A device a guest joined from: their name, the link, when                                 |
 
 Deck ids are 20 random characters, since a shared deck can be opened by anyone with its link. Every document carries
 `schemaVersion` (3), `revision`, `updatedAt` (server time) and `updatedBy`. Removing a section or box writes it
@@ -139,37 +140,49 @@ same limits as the rules, and always becomes a new deck.
 - documents contain exactly the expected fields, within size limits; `updatedBy` is the signed-in account,
   `updatedAt` is the server time and `revision` increases by exactly one;
 - versions can only be added, at most one every few minutes, and never changed;
-- nothing is ever deleted, except invites and guests, by the deck's owner.
+- nothing is ever deleted, except the guest link and guests, by the deck's owner, and a guest device's own join
+  record.
 
-### Guest invites
+### Guests and the guest link
 
-People without a Google account can edit a deck they are invited to (`src/sync/invites.ts`,
+People without a Google account can edit a deck through its guest link (`src/sync/invites.ts`,
 `src/sync/inviteCode.ts`). There is no server, so the password is checked by the rules themselves:
 
-1. The owner's browser makes an invite id and a password: 16 random Crockford base-32 characters (80 bits). It
+1. The owner's browser makes a link id and a password: 16 random Crockford base-32 characters (80 bits). It
    stores `SHA-256(salt + ":" + password)` with a random salt in `inviteSecrets/{id}`, and shows the link
-   (`/join#<deckId>.<inviteId>`) and the password once. Neither is kept.
-2. The guest opens the link, signs in anonymously and enters the password. One batch sets `redeemedBy` and the
-   password (`proof`) on the secret, creates `guests/{uid}` and appends their uid to the card's `guestUids`.
-3. The rules allow that batch only if `hashing.sha256(salt + ":" + proof)` equals the stored hash, the invite is
-   unused and unexpired, the deck is not in the Trash, the caller is anonymous, and all three writes are present.
+   (`/join#<deckId>.<linkId>`) and the password to the owner once. The password is not kept.
+2. A guest opens the link on a device, signs in anonymously there, and enters their name and the password. One
+   batch creates `joins/{uid}` holding the password (`proof`), creates `guests/{uid}` with their name, and appends
+   the device's uid to the card's `guestUids`. The device then deletes `joins/{uid}`.
+3. The rules allow that batch only if `hashing.sha256(salt + ":" + proof)` equals the stored hash for that link,
+   the join record is new in this batch, the name is one short line, the deck is not in the Trash, the caller is
+   anonymous, and all three writes are present.
+
+The link and password work any number of times, for any number of people and devices (up to 30 devices per
+deck), until the owner resets the link (new link and password; the old ones stop working) or turns it off.
+Guests who already joined keep their access either way; the owner removes them one device at a time. A removed
+guest who still has the link and password can join again, so removing someone for good means removing them and
+resetting the link.
 
 Why the password cannot leak:
 
 - It is never in the source, the bundle, `.env`, a URL, browser storage, the app's state stores or a log. It lives
   in the owner's dialog until closed and in the guest's input until sent. The modules that handle it may not call
   `console` (eslint).
-- No client can read `inviteSecrets`, not even the owner. After use, the stored `proof` opens nothing, since an
-  invite works once. A fast hash is safe here because the password is random and long, not chosen by a person.
+- No client can read `inviteSecrets` or `joins`, not even the owner. A join record holds the password only for the
+  moment of joining; the device deletes it right after, and removing a guest deletes any that was left. A fast
+  hash is safe here because the password is random and long, not chosen by a person.
 - The link carries ids after the `#`, which browsers never send to a server or in a Referer header, and the
   password travels separately.
-- A wrong password, an expired, used or cancelled invite all fail with the same permission error and the same
-  message, so failures reveal nothing. Guessing needs the deck id, the invite id and the 80-bit password; App
-  Check enforcement keeps scripts from trying at scale.
+- A wrong password and a reset or turned-off link fail with the same permission error and the same message, so
+  failures reveal nothing. Guessing needs the deck id, the link id and the 80-bit password, which no amount of
+  retrying can find; App Check enforcement keeps scripts from trying at scale.
 - There is no server or AI component to ask for a password, and nothing readable holds one, so there is nothing
-  for a prompt injection or a curious reader of the code or database to extract. Deck text and labels render as
-  React text, never HTML, and the Content-Security-Policy is enforced, which keeps an injected script from reading
-  the password while it is typed.
+  for a prompt injection or a curious reader of the code or database to extract. Deck text and guest names render
+  as React text, never HTML, and the Content-Security-Policy is enforced, which keeps an injected script from
+  reading the password while it is typed.
+- Because the password is reusable, it is a standing credential: anyone it is forwarded to can join. The owner
+  sees every guest device by name and join date, and resetting the link cuts off everyone who hasn't joined yet.
 
 Sign-in uses Google (or, for guests, an anonymous account) and stays signed in until the person signs out. App
 Check with reCAPTCHA Enterprise keeps other clients from using the project's APIs. Firebase Hosting serves strict
@@ -181,7 +194,8 @@ security headers and an enforced Content-Security-Policy (`firebase.json`).
   text formatting, box resizing, gestures and the deck store.
 - **Rules tests** (`tests/rules/`): the security rules, run against the Firestore emulator under a `demo-` project
   id, which cannot reach a real project. They cover owners, editors, strangers, unverified accounts and signed-out
-  visitors against every kind of link access, and guests: redeeming invites (right and wrong passwords, expiry,
-  reuse, cancellation, partial batches), that no one can read an invite's secret, and what guests may change.
+  visitors against every kind of link access, and guests: joining with the guest link (right and wrong passwords,
+  reuse across devices, reset and turned-off links, names, partial batches, left-over join records), that no one
+  can read the password's hash or a join record, and what guests may change.
 - **CI** (`.github/workflows/ci.yml`) runs lint, format check, typecheck, unit tests, rules tests and a production
   build on every pull request and every push to `main`.

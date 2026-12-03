@@ -9,9 +9,10 @@
  *   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
  *   decks/{deckId}/models/{modelId}  a model's parts: their names and glow colours
  *   decks/{deckId}/models/{modelId}/chunks/{n}   an imported model's file, in pieces, never changed
- *   decks/{deckId}/invites/{id}        an invite for a guest: its label and expiry
+ *   decks/{deckId}/invites/{id}        the guest link: who made it and when
  *   decks/{deckId}/inviteSecrets/{id}  its salted password hash, which nobody can read
- *   decks/{deckId}/guests/{uid}        a guest who joined with an invite
+ *   decks/{deckId}/joins/{uid}         a guest's password for the moment of joining, which nobody can read
+ *   decks/{deckId}/guests/{uid}        a device a guest joined from, with their name
  *
  * Each section and each box is its own document with its own revision, so edits to different parts
  * never collide. Removing a part writes it again with `deleted: true`, since nothing may be deleted.
@@ -52,9 +53,9 @@ export const LIMITS = {
   pathsPerSlide: 10,
   /** People besides the owner who may edit a deck. */
   editors: 20,
-  /** Guests without a Google account who may edit a deck, and the characters in what they're called. */
-  guests: 20,
-  guestLabelLength: 40,
+  /** Devices guests without a Google account have joined a deck from, and the characters in a guest's name. */
+  guests: 30,
+  guestNameLength: 40,
   emailLength: 254,
   /** Parts one model can have. A model with more pieces is grouped into fewer, larger parts. */
   modelParts: 300,
@@ -88,7 +89,7 @@ export interface DeckCard {
   ownerEmail: string
   /** Everyone besides the owner who may edit, lower case. */
   editorEmails: string[]
-  /** The anonymous accounts of guests who joined with an invite. */
+  /** The anonymous accounts guests joined with, one per device. */
   guestUids: string[]
   linkAccess: LinkAccess
   model: string

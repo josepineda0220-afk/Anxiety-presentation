@@ -1,46 +1,48 @@
 /**
- * Guests: people without a Google account who edit a deck after redeeming an invite.
+ * Guests: people without a Google account who edit a deck through its guest link.
  *
- * The owner makes an invite (a link and a one-time password, see inviteCode.ts) and sends the two
- * separately. The guest opens the link, signs in anonymously and enters the password; one batch
- * then marks the invite used, records the guest and adds their uid to the card. firestore.rules
+ * The owner makes the link and gets a password with it, shown once (see inviteCode.ts), and sends
+ * the two separately. A guest opens the link on any device, signs in anonymously there, and enters
+ * their name and the password. One batch then writes a join record carrying the password, records
+ * the guest's device under their name, and adds the device's uid to the card. firestore.rules
  * checks the password against a hash nobody can read, so the batch only goes through with the
- * right password, once, before the invite expires.
+ * right one. The device deletes its join record straight after, so the password isn't kept.
+ *
+ * The link and password keep working, for more people and more devices, until the owner resets
+ * the link (a new link and password) or turns it off. Removing a guest doesn't stop them joining
+ * again while they still have both.
  *
  * Nothing here may call console.* (eslint enforces it), so a password can't end up in a log.
  * Loads with the Firebase chunk, on demand.
  */
 import {
   Bytes,
-  Timestamp,
   arrayRemove,
   arrayUnion,
   collection,
+  deleteDoc,
   doc,
+  getDoc,
   increment,
   onSnapshot,
   serverTimestamp,
   writeBatch,
   type Firestore,
+  type Timestamp,
 } from 'firebase/firestore'
 import { getFirebase, signInAsGuest } from './firebase'
 import { guarded } from './firestoreTransport'
-import { generateInviteCode, hashInviteCode, inviteFragment, newSalt, normalizeInviteCode } from './inviteCode'
+import { generateInviteCode, guestLink, hashInviteCode, newSalt, normalizeInviteCode } from './inviteCode'
 import { LIMITS, newId } from './schema'
 
-/** How long an invite can wait to be used. The rules allow up to 8 days, for clocks that run fast. */
-export const INVITE_DAYS = 7
-
-export interface InviteInfo {
+export interface GuestLinkInfo {
   id: string
-  label: string
   createdAt: number
-  expiresAt: number
 }
 
 export interface GuestInfo {
   uid: string
-  inviteId: string
+  name: string
   joinedAt: number
 }
 
@@ -53,74 +55,86 @@ function connection(): { db: Firestore; uid: string } {
 
 const millis = (value: unknown) => (value as Timestamp | null)?.toMillis?.() ?? 0
 
-/** What someone may call a guest: one line, trimmed, within the limit. */
-export function cleanLabel(label: string): string {
+/** The name a guest gives: one line, trimmed, within the limit. */
+export function cleanName(name: string): string {
   return (
-    label
+    name
       // eslint-disable-next-line no-control-regex -- control characters are exactly what goes
       .replace(/[\x00-\x1f\x7f]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, LIMITS.guestLabelLength)
+      .slice(0, LIMITS.guestNameLength)
   )
 }
 
 /**
- * Makes an invite for the deck's owner. Returns the link and the password, to show once: neither
- * is kept anywhere, and the password can never be read back.
+ * Makes the deck's guest link, for its owner, in place of any it had: the old link and password
+ * stop working, and guests who already joined keep their access. Returns the link and the
+ * password, to show once; the password is never stored and can't be shown again.
  */
-export async function createInvite(deckId: string, label: string): Promise<{ link: string; code: string }> {
-  const name = cleanLabel(label)
-  if (!name) throw new Error('Give the guest a name, so you can tell invites apart.')
+export async function createGuestLink(deckId: string, replacing: string[]): Promise<{ link: string; code: string }> {
   const { db, uid } = connection()
   const inviteId = newId()
   const code = generateInviteCode()
   const salt = newSalt()
   const hash = await hashInviteCode(salt, code)
-  const expiresAt = Timestamp.fromMillis(Date.now() + INVITE_DAYS * 24 * 60 * 60_000)
 
   const batch = writeBatch(db)
-  batch.set(doc(db, 'decks', deckId, 'invites', inviteId), {
-    label: name,
-    createdBy: uid,
-    createdAt: serverTimestamp(),
-    expiresAt,
-  })
-  batch.set(doc(db, 'decks', deckId, 'inviteSecrets', inviteId), {
-    salt,
-    hash: Bytes.fromUint8Array(hash),
-    expiresAt,
-    redeemedBy: null,
-    redeemedAt: null,
-  })
+  for (const old of replacing) {
+    batch.delete(doc(db, 'decks', deckId, 'invites', old))
+    batch.delete(doc(db, 'decks', deckId, 'inviteSecrets', old))
+  }
+  batch.set(doc(db, 'decks', deckId, 'invites', inviteId), { createdBy: uid, createdAt: serverTimestamp() })
+  batch.set(doc(db, 'decks', deckId, 'inviteSecrets', inviteId), { salt, hash: Bytes.fromUint8Array(hash) })
   await guarded(batch.commit())
-  return { link: `${location.origin}/join${inviteFragment(deckId, inviteId)}`, code }
+  return { link: guestLink(deckId, inviteId), code }
+}
+
+/** Turns the guest link off, for the deck's owner. Guests who already joined keep their access. */
+export async function turnOffGuestLink(deckId: string, inviteIds: string[]): Promise<void> {
+  const { db } = connection()
+  const batch = writeBatch(db)
+  for (const id of inviteIds) {
+    batch.delete(doc(db, 'decks', deckId, 'invites', id))
+    batch.delete(doc(db, 'decks', deckId, 'inviteSecrets', id))
+  }
+  await guarded(batch.commit())
 }
 
 /**
- * - ok: the guest can now edit the deck
+ * - ok: this device can now edit the deck (or already could)
+ * - noName: no name was given
  * - invalid: what was typed can't be a password
- * - refused: a wrong password, or an invite that was used, cancelled or has expired. The rules
- *   refuse them all alike, so there is nothing to tell them apart by.
+ * - refused: a wrong password, or a link that was reset or turned off. The rules refuse them
+ *   alike, so there is nothing to tell them apart by.
+ * - full: the deck has as many guest devices as it can take
  */
-export type RedeemResult = 'ok' | 'invalid' | 'refused' | 'offline' | 'unavailable'
+export type JoinResult = 'ok' | 'noName' | 'invalid' | 'refused' | 'full' | 'offline' | 'unavailable'
 
-/** Signs in as a guest if nobody is signed in, then redeems the invite with the typed password. */
-export async function redeemInvite(deckId: string, inviteId: string, typed: string): Promise<RedeemResult> {
+/** Signs this device in as a guest if nobody is signed in, then joins the deck with the typed password. */
+export async function joinDeck(deckId: string, inviteId: string, name: string, typed: string): Promise<JoinResult> {
+  const guestName = cleanName(name)
+  if (!guestName) return 'noName'
   const code = normalizeInviteCode(typed)
   if (!code) return 'invalid'
   const signedIn = await signInAsGuest()
   if (signedIn !== 'ok') return signedIn === 'offline' ? 'offline' : 'unavailable'
   const { db, uid } = connection()
+  const cardRef = doc(db, 'decks', deckId)
+  const joinRef = doc(db, 'decks', deckId, 'joins', uid)
+
+  // Already a guest on this device: nothing to do. (Before joining, the card usually can't be read.)
+  const card = await getDoc(cardRef).catch(() => null)
+  const guestUids = (card?.data()?.guestUids as string[] | undefined) ?? []
+  if (guestUids.includes(uid)) return 'ok'
+  if (guestUids.length >= LIMITS.guests) return 'full'
+  // A join record left by an earlier attempt that didn't finish would block this one.
+  await deleteDoc(joinRef).catch(() => {})
 
   const batch = writeBatch(db)
-  batch.update(doc(db, 'decks', deckId, 'inviteSecrets', inviteId), {
-    redeemedBy: uid,
-    redeemedAt: serverTimestamp(),
-    proof: code,
-  })
-  batch.set(doc(db, 'decks', deckId, 'guests', uid), { inviteId, joinedAt: serverTimestamp() })
-  batch.update(doc(db, 'decks', deckId), {
+  batch.set(joinRef, { inviteId, proof: code })
+  batch.set(doc(db, 'decks', deckId, 'guests', uid), { inviteId, name: guestName, joinedAt: serverTimestamp() })
+  batch.update(cardRef, {
     revision: increment(1),
     updatedAt: serverTimestamp(),
     updatedBy: uid,
@@ -128,68 +142,56 @@ export async function redeemInvite(deckId: string, inviteId: string, typed: stri
   })
   try {
     await batch.commit()
-    return 'ok'
   } catch (error) {
     const reason = (error as { code?: string }).code
     if (reason === 'permission-denied' || reason === 'not-found') return 'refused'
     if (reason === 'unavailable') return 'offline'
     return 'unavailable'
   }
+  // The password has done its job: don't keep it. If this fails, removing the guest clears it.
+  await deleteDoc(joinRef).catch(() => {})
+  return 'ok'
 }
 
-/** Takes a guest off the deck, for its owner, along with the invite they joined with. */
-export async function removeGuest(deckId: string, guest: { uid: string; inviteId: string | null }): Promise<void> {
+/**
+ * Takes one of a guest's devices off the deck, for its owner. While the guest link is on, the guest
+ * can join again with the password; reset the link to stop that.
+ */
+export async function removeGuest(deckId: string, guestUid: string): Promise<void> {
   const { db, uid } = connection()
   const batch = writeBatch(db)
   batch.update(doc(db, 'decks', deckId), {
     revision: increment(1),
     updatedAt: serverTimestamp(),
     updatedBy: uid,
-    guestUids: arrayRemove(guest.uid),
+    guestUids: arrayRemove(guestUid),
   })
-  batch.delete(doc(db, 'decks', deckId, 'guests', guest.uid))
-  if (guest.inviteId) {
-    batch.delete(doc(db, 'decks', deckId, 'invites', guest.inviteId))
-    batch.delete(doc(db, 'decks', deckId, 'inviteSecrets', guest.inviteId))
-  }
+  batch.delete(doc(db, 'decks', deckId, 'guests', guestUid))
+  batch.delete(doc(db, 'decks', deckId, 'joins', guestUid))
   await guarded(batch.commit())
 }
 
-/** Withdraws an invite nobody has used yet, for the deck's owner. */
-export async function cancelInvite(deckId: string, inviteId: string): Promise<void> {
-  const { db } = connection()
-  const batch = writeBatch(db)
-  batch.delete(doc(db, 'decks', deckId, 'invites', inviteId))
-  batch.delete(doc(db, 'decks', deckId, 'inviteSecrets', inviteId))
-  await guarded(batch.commit())
-}
-
-/** Follows a deck's invites and guests, for its members. */
+/** Follows a deck's guest link and guests, for its members. */
 export function watchGuests(
   deckId: string,
-  onChange: (state: { invites: InviteInfo[]; guests: GuestInfo[] }) => void,
+  onChange: (state: { links: GuestLinkInfo[]; guests: GuestInfo[] }) => void,
   onError: (message: string) => void,
 ): () => void {
   const firebase = getFirebase()
   if (!firebase) return () => {}
-  let invites: InviteInfo[] | null = null
+  let links: GuestLinkInfo[] | null = null
   let guests: GuestInfo[] | null = null
   const send = () => {
-    if (invites && guests) onChange({ invites, guests })
+    if (links && guests) onChange({ links, guests })
   }
   const fail = (error: Error) => onError(error.message)
   const stops = [
     onSnapshot(
       collection(firebase.db, 'decks', deckId, 'invites'),
       (snapshot) => {
-        invites = snapshot.docs
-          .map((d) => ({
-            id: d.id,
-            label: String(d.data().label ?? ''),
-            createdAt: millis(d.data().createdAt),
-            expiresAt: millis(d.data().expiresAt),
-          }))
-          .sort((a, b) => a.createdAt - b.createdAt)
+        links = snapshot.docs
+          .map((d) => ({ id: d.id, createdAt: millis(d.data().createdAt) }))
+          .sort((a, b) => b.createdAt - a.createdAt)
         send()
       },
       fail,
@@ -199,7 +201,7 @@ export function watchGuests(
       (snapshot) => {
         guests = snapshot.docs.map((d) => ({
           uid: d.id,
-          inviteId: String(d.data().inviteId ?? ''),
+          name: String(d.data().name ?? ''),
           joinedAt: millis(d.data().joinedAt),
         }))
         send()

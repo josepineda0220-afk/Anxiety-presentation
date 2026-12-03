@@ -1,10 +1,10 @@
 /**
- * Guest invite passwords, made and checked without Firebase, so tests can use them too.
+ * Guest link passwords, made and checked without Firebase, so tests can use them too.
  *
  * A password is 16 random characters from Crockford's base-32 alphabet (80 bits), made in the
- * owner's browser and shown once. Only SHA-256(salt + ':' + password) is stored, in a document no
- * one can read; firestore.rules recomputes it with hashing.sha256() when a guest redeems the
- * invite. The password itself is never logged, stored, or put in a link.
+ * owner's browser and shown to them once. Only SHA-256(salt + ':' + password) is stored, in a
+ * document no one can read; firestore.rules recomputes it with hashing.sha256() each time a guest
+ * joins from a device. The password itself is never logged, kept, or put in a link.
  *
  * Nothing here may call console.* (eslint enforces it), so a password can't end up in a log.
  */
@@ -56,6 +56,11 @@ export async function hashInviteCode(salt: string, code: string): Promise<Uint8A
  */
 export function inviteFragment(deckId: string, inviteId: string): string {
   return `#${deckId}.${inviteId}`
+}
+
+/** A deck's guest link, on this site. */
+export function guestLink(deckId: string, inviteId: string): string {
+  return `${location.origin}/join${inviteFragment(deckId, inviteId)}`
 }
 
 export function parseInviteFragment(hash: string): { deckId: string; inviteId: string } | null {

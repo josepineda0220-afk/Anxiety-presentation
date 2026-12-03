@@ -1,7 +1,7 @@
 /**
  * Which screen shows, from the address bar: `/` is the home screen (My decks) and `/d/{deckId}`
  * opens a deck. `?view=<slide id>` still picks the slide a deck opens on. `/join#<deckId>.<inviteId>`
- * is a guest invite; the part after # never reaches a server, and the password is never in it.
+ * is a deck's guest link; the part after # never reaches a server, and the password is never in it.
  * Firebase Hosting serves index.html for every path, so these addresses work when opened directly.
  */
 import { create } from 'zustand'
@@ -41,7 +41,7 @@ export const useRoute = create<RouteState>(() => ({
 
 /**
  * Shows another screen and adds it to the browser's history, so Back returns. With `replace`, it
- * takes the current entry's place instead, as after a guest joins: Back doesn't lead to the invite.
+ * takes the current entry's place instead, as after a guest joins: Back doesn't lead to the join screen.
  */
 export function navigate(route: Route, { replace = false } = {}) {
   const path = routePath(route)

@@ -32,19 +32,23 @@ The owner shares a deck from **Share** (in the deck's **⋯** menu on the home s
   edit it or see its version history.
 - **Anyone with the link: View and make a copy.** As above, and the viewer gets a **Make a copy** button, which
   saves their own editable copy (they sign in for that).
-- **Guests without a Google account.** Type the guest's name and choose **Create invite**. You get a link and a
-  password, shown once. Send them **separately** (for example, the link by email and the password by text or in
-  person). The guest opens the link, enters the password, and edits the deck with you; they can't make decks or
-  copies. An invite works once and expires after 7 days. **Cancel** withdraws an unused invite, and **Remove**
-  takes a guest's access away. The password can't be shown again: if it's lost, cancel the invite and make a new
-  one.
+- **Guests without a Google account.** Choose **Make a guest link**. You get a link and a password, and the
+  password is shown only this once, so save it. Send the link and the password **separately** (for example, the
+  link by email and the password by text) to everyone you want as a guest. Each guest opens the link, enters their
+  name and the password, and edits the deck with you; they can't make decks or copies. The same link and password
+  work for every guest and on every device they use. **Copy link** copies the link again later. **Reset link and
+  password** makes new ones and stops the old ones working (use it if the password was lost or shared too
+  widely); **Turn off** stops anyone new joining. Guests who already joined keep their access until you
+  **Remove** them, which you do once per device. A removed guest can join again while they have the link and
+  password, so to keep someone out, remove them and reset the link.
 - **Off.** Only the owner, editors and guests can open the deck.
 
 **Copy link** copies the deck's address. Decks in the Trash cannot be opened from their link.
 
-**Joining as a guest.** Open the invite link and enter the password you were sent (capitals, spaces and dashes
-don't matter). The deck then appears on your home screen on this device. Your access is tied to this browser:
-**Leave** (in the account menu), or clearing the site's data, ends it, and you'd need a new invite.
+**Joining as a guest.** Open the guest link, enter your name and the password you were sent (capitals, spaces and
+dashes don't matter). The deck then appears on your home screen on that device. To use another phone or computer,
+open the same link there and enter your name and the password again. **Leave** (in the account menu), or clearing
+the site's data, ends access on that device; you can join again with the link and password.
 
 ## Presenting
 

@@ -17,7 +17,7 @@ const LINK_OPTIONS: { value: LinkAccess; label: string; hint: string }[] = [
 
 /**
  * Who a deck is shared with: a group who edit it together (by Google account, or as guests with an
- * invite), and what anyone with its link may do. Only the owner changes these; editors and guests
+ * guest link), and what anyone with its link may do. Only the owner changes these; editors and guests
  * see them.
  */
 export function ShareDialog({ card, isOwner, onClose }: { card: DeckCard; isOwner: boolean; onClose: () => void }) {
