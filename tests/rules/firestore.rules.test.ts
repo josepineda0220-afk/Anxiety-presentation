@@ -1243,3 +1243,82 @@ describe('guests with the guest link', () => {
     await assertFails(getDoc(doc(guest(), DECK)))
   })
 })
+
+describe('who is online', () => {
+  const GUEST = 'guest-uid'
+  const PRESENCE = (uid: string) => `${DECK}/presence/${uid}`
+  /** A Google account's sign-in carries its name. */
+  const named = (user: { uid: string; email: string }, name: string): Firestore =>
+    env
+      .authenticatedContext(user.uid, { email: user.email, email_verified: true, name })
+      .firestore() as unknown as Firestore
+  const guest = (): Firestore =>
+    env.authenticatedContext(GUEST, { firebase: { sign_in_provider: 'anonymous' } }).firestore() as unknown as Firestore
+  const here = (db: Firestore, uid: string, name: unknown, role: unknown, extra: Record<string, unknown> = {}) =>
+    setDoc(doc(db, PRESENCE(uid)), { name, role, seenAt: serverTimestamp(), ...extra })
+
+  beforeEach(async () => {
+    await seedCard({ guestUids: [GUEST] })
+    await seed({ [`${DECK}/guests/${GUEST}`]: { inviteId: 'link-1', name: 'Sam', joinedAt: minutesAgo(5) } })
+  })
+
+  it('lets each member say they are here, under their own name and role', async () => {
+    await assertSucceeds(here(named(OWNER, 'Olivia Owner'), OWNER.uid, 'Olivia Owner', 'owner'))
+    await assertSucceeds(here(named(EDITOR, 'Pat Pal'), EDITOR.uid, 'Pat Pal', 'editor'))
+    await assertSucceeds(here(guest(), GUEST, 'Sam', 'guest'))
+    // Again, as the half-minute beat does.
+    await assertSucceeds(here(guest(), GUEST, 'Sam', 'guest'))
+  })
+
+  it('uses the email when the account has no name', async () => {
+    await assertSucceeds(here(editor(), EDITOR.uid, EDITOR.email, 'editor'))
+    await assertFails(here(editor(), EDITOR.uid, 'Pat Pal', 'editor'))
+  })
+
+  it('refuses another name, another role or another person’s record', async () => {
+    await assertFails(here(named(EDITOR, 'Pat Pal'), EDITOR.uid, 'Olivia Owner', 'editor'))
+    await assertFails(here(named(EDITOR, 'Pat Pal'), EDITOR.uid, 'Pat Pal', 'owner'))
+    await assertFails(here(guest(), GUEST, 'Olivia Owner', 'guest'))
+    await assertFails(here(guest(), GUEST, 'Sam', 'editor'))
+    await assertFails(here(named(EDITOR, 'Pat Pal'), OWNER.uid, 'Pat Pal', 'editor'))
+  })
+
+  it('refuses a made-up time or extra fields', async () => {
+    const db = named(OWNER, 'Olivia Owner')
+    await assertFails(
+      setDoc(doc(db, PRESENCE(OWNER.uid)), { name: 'Olivia Owner', role: 'owner', seenAt: minutesAgo(-60) }),
+    )
+    await assertFails(here(db, OWNER.uid, 'Olivia Owner', 'owner', { photo: 'x' }))
+  })
+
+  it('refuses anyone who isn’t a member, and a deck in the Trash', async () => {
+    await assertFails(here(named(STRANGER, 'Stan'), STRANGER.uid, 'Stan', 'editor'))
+    await assertFails(here(anonymous(), 'nobody', 'Nobody', 'guest'))
+    await seedCard({ guestUids: [GUEST], linkAccess: 'view' })
+    await assertFails(here(named(STRANGER, 'Stan'), STRANGER.uid, 'Stan', 'editor'))
+    await seedCard({ guestUids: [GUEST], trashed: true })
+    await assertFails(here(named(OWNER, 'Olivia Owner'), OWNER.uid, 'Olivia Owner', 'owner'))
+  })
+
+  it('shows members who is here, and nobody else', async () => {
+    await assertSucceeds(here(guest(), GUEST, 'Sam', 'guest'))
+    for (const db of [owner(), editor(), guest()]) await assertSucceeds(getDocs(collection(db, `${DECK}/presence`)))
+    await assertFails(getDocs(collection(stranger(), `${DECK}/presence`)))
+    await seedCard({ guestUids: [GUEST], linkAccess: 'view' })
+    await assertFails(getDocs(collection(stranger(), `${DECK}/presence`)))
+  })
+
+  it('lets each person clear their own record, and the owner clear anyone’s', async () => {
+    await assertSucceeds(here(guest(), GUEST, 'Sam', 'guest'))
+    await assertSucceeds(here(named(EDITOR, 'Pat Pal'), EDITOR.uid, 'Pat Pal', 'editor'))
+    await assertFails(deleteDoc(doc(editor(), PRESENCE(GUEST))))
+    await assertFails(deleteDoc(doc(stranger(), PRESENCE(GUEST))))
+    await assertSucceeds(deleteDoc(doc(guest(), PRESENCE(GUEST))))
+    await assertSucceeds(deleteDoc(doc(owner(), PRESENCE(EDITOR.uid))))
+  })
+
+  it('stops a removed guest saying they are here', async () => {
+    await seedCard({ guestUids: [] })
+    await assertFails(here(guest(), GUEST, 'Sam', 'guest'))
+  })
+})

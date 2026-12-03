@@ -415,11 +415,12 @@ function DeckLibrary({
                     onLaunch={onLaunch}
                     onGone={onGone}
                     actions={[
-                      { label: 'Sharing', onSelect: () => setDialog({ kind: 'share', deckId: card.id }) },
+                      // Guests can only export: no sharing, and no copies (a copy is a new deck).
                       { label: 'Export', disabled: !!busy, onSelect: () => void exportDeck(card) },
                       ...(guest
                         ? []
                         : [
+                            { label: 'Sharing', onSelect: () => setDialog({ kind: 'share', deckId: card.id }) },
                             {
                               label: 'Make a copy',
                               disabled: !!busy,

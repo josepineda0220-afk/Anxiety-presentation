@@ -65,6 +65,7 @@ Decks are stored as plain data in Cloud Firestore. HTTPS protects them in transi
 | `decks/{deckId}/inviteSecrets/{id}`     | The guest link's salt and salted password hash. Never readable                           |
 | `decks/{deckId}/joins/{uid}`            | A guest's password, only for the moment of joining from a device. Never readable         |
 | `decks/{deckId}/guests/{uid}`           | A device a guest joined from: their name, the link, when                                 |
+| `decks/{deckId}/presence/{uid}`         | A member with the deck open: name, role, last seen (see "Who's online")                  |
 
 Deck ids are 20 random characters, since a shared deck can be opened by anyone with its link. Every document carries
 `schemaVersion` (3), `revision`, `updatedAt` (server time) and `updatedBy`. Removing a section or box writes it
@@ -188,6 +189,16 @@ Sign-in uses Google (or, for guests, an anonymous account) and stays signed in u
 Check with reCAPTCHA Enterprise keeps other clients from using the project's APIs. Firebase Hosting serves strict
 security headers and an enforced Content-Security-Policy (`firebase.json`).
 
+### Who's online
+
+While a member has a deck open and its tab is showing, `src/sync/presence.ts` keeps `presence/{uid}` up to date: it
+writes `{name, role, seenAt}` on opening and every 30 seconds, and deletes it when the tab is hidden, the page is
+left or the deck is closed. Records older than 75 seconds (judged against the server's clock) count as gone, so a
+device that vanishes drops off on its own. `src/app/OnlineNow.tsx` shows the others, in input mode only. The rules
+take the name from the sign-in (a Google account's name, or its email) or from the guest's own `guests/{uid}`
+record, and the role from the card, so nobody can appear as someone else; only members can read or write the
+records. Removing a guest deletes theirs.
+
 ## Testing
 
 - **Unit tests** (Vitest, `src/**/*.test.ts`): the sync engine, merging, the storage schema, deck files, routing,
@@ -196,6 +207,7 @@ security headers and an enforced Content-Security-Policy (`firebase.json`).
   id, which cannot reach a real project. They cover owners, editors, strangers, unverified accounts and signed-out
   visitors against every kind of link access, and guests: joining with the guest link (right and wrong passwords,
   reuse across devices, reset and turned-off links, names, partial batches, left-over join records), that no one
-  can read the password's hash or a join record, and what guests may change.
+  can read the password's hash or a join record, what guests may change, and who may say they are online and under
+  what name.
 - **CI** (`.github/workflows/ci.yml`) runs lint, format check, typecheck, unit tests, rules tests and a production
   build on every pull request and every push to `main`.

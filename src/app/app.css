@@ -294,3 +294,122 @@ html[data-fold='cover'] .deck-bar {
 html[data-fold='cover'] .deck-bar-title {
   display: none;
 }
+
+/* Who else is online: a time-picker wheel on the right edge, in the app's black frosted glass. */
+.online-now {
+  position: fixed;
+  top: 50%;
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 2;
+  width: 196px;
+  margin-top: -60px;
+  padding: 10px 8px 8px;
+  border: 1px solid var(--glass-edge);
+  border-radius: 20px;
+  background: var(--glass);
+  box-shadow:
+    0 18px 50px rgb(0 0 0 / 40%),
+    var(--glass-shine);
+  color: var(--ink);
+  font:
+    500 13px/1 'Inter Variable',
+    system-ui,
+    sans-serif;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.online-now-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.online-now-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34c759;
+  box-shadow: 0 0 8px rgb(52 199 89 / 70%);
+}
+
+.online-now-count {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+.online-now-wheel {
+  position: relative;
+}
+
+/* The highlight the middle row sits in, as in the picker. */
+.online-now-pill {
+  position: absolute;
+  inset-inline: 0;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 11%);
+  pointer-events: none;
+}
+
+.online-now-scroller {
+  position: relative;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  outline: none;
+}
+
+.online-now-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.online-now-scroller[data-fade] {
+  -webkit-mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent);
+  mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent);
+}
+
+.online-now-scroller ul {
+  margin: 0;
+  padding-inline: 0;
+  list-style: none;
+}
+
+.online-now-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 12px;
+  color: var(--ink-soft);
+  font-size: 15px;
+  cursor: default;
+  scroll-snap-align: center;
+  transform-origin: center;
+  backface-visibility: hidden;
+}
+
+.online-now-row[data-centre] {
+  color: var(--ink);
+}
+
+.online-now-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.online-now-role {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: 12px;
+}

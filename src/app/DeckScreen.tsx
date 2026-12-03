@@ -12,6 +12,7 @@ import { useSession } from '../sync/session'
 import { useSyncStatus } from '../sync/syncStatus'
 import { loadCloud, loadLibrary } from './cloud'
 import { navigate } from './route'
+import { OnlineNow } from './OnlineNow'
 import { ShareDialog } from './ShareDialog'
 import { SignInButton } from './SignInButton'
 import './app.css'
@@ -62,6 +63,7 @@ export function DeckScreen({ deckId, view }: { deckId: string; view: string | nu
       <InputControls />
       <SnowCover />
       <DeckBar />
+      <OnlineNow />
       <DeckNotice />
     </>
   )
@@ -82,8 +84,9 @@ function DeckBar() {
   const member = role !== 'viewer'
   const guest = useSession((s) => !!s.user?.isGuest)
   const mayExport = member || card?.linkAccess === 'copy'
-  // A copy is a new deck, which guests can't make.
+  // A copy is a new deck, which guests can't make. Guests can't share either: only export.
   const mayCopy = mayExport && !guest
+  const mayShare = member && !guest
 
   const run = async (label: string, work: () => Promise<void>) => {
     setBusy(label)
@@ -113,7 +116,7 @@ function DeckBar() {
         ← Decks
       </button>
       {card && <span className="deck-bar-title">{card.title}</span>}
-      {card && member && (
+      {card && mayShare && (
         <button type="button" className="deck-bar-button" onClick={() => setSharing(true)}>
           Share
         </button>

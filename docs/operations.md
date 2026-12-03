@@ -97,6 +97,9 @@ Hashed assets under `/assets/` are cached for a year.
   its subcollections.
 - **Storage** stays well inside the Spark plan's limits: a typical deck is under 100 KB, plus about the same for
   each saved version.
+- **Who's online** costs one write every 30 seconds per person with a deck open, plus one read for each other
+  person watching it: a few hundred writes and reads an hour for a small group, well inside Spark's daily 20,000
+  writes and 50,000 reads.
 
 ## Continuous integration
 

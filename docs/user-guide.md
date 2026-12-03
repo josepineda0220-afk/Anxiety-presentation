@@ -35,7 +35,7 @@ The owner shares a deck from **Share** (in the deck's **⋯** menu on the home s
 - **Guests without a Google account.** Choose **Make a guest link**. You get a link and a password, and the
   password is shown only this once, so save it. Send the link and the password **separately** (for example, the
   link by email and the password by text) to everyone you want as a guest. Each guest opens the link, enters their
-  name and the password, and edits the deck with you; they can't make decks or copies. The same link and password
+  name and the password, and edits the deck with you; they can export it, but can't share it, make decks or make copies. The same link and password
   work for every guest and on every device they use. **Copy link** copies the link again later. **Reset link and
   password** makes new ones and stops the old ones working (use it if the password was lost or shared too
   widely); **Turn off** stops anyone new joining. Guests who already joined keep their access until you
@@ -157,6 +157,10 @@ box is being edited, and clears when the backdrop changes.
 
 - **Changes are live.** Everyone viewing or editing the deck, including link viewers, sees changes as they are
   saved.
+- **Who's online.** While editing, the other people who have the deck open (the owner, editors and guests) appear on
+  the right edge, on a wheel like a phone's time picker: scroll it to see everyone. It isn't shown when nobody else
+  is there. Someone drops off the list when they close the deck or switch away from it, or within about a minute if
+  their device goes offline.
 - **Each part saves on its own.** Every section and every text box saves a moment after editing stops, so people
   editing different parts never interfere with each other.
 - **The save badge** in the toolbar shows the current state:

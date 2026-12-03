@@ -4,7 +4,8 @@ rules_version = '2';
 // let anyone with its link view it or copy it. Nobody may list or query decks except to find their
 // own and those shared with them. Every write must have exactly the expected fields and raise
 // `revision` by exactly 1, and nothing may ever be deleted: a deleted deck goes to the Trash. The
-// only deletions are the owner's, of the guest link and guests, and a guest's of their join record.
+// only deletions are the owner's, of the guest link and guests, a guest's of their join record, and
+// presence records, which say who has a deck open and come and go.
 //
 // People without a Google account can edit as guests. The owner makes a guest link, and a
 // password made in the owner's browser and shown to them once. Only a salted SHA-256 hash of the
@@ -22,6 +23,7 @@ rules_version = '2';
 //   decks/{deckId}/inviteSecrets/{id}  its salted password hash: never readable
 //   decks/{deckId}/joins/{uid}       a guest's password, for the moment of joining: never readable
 //   decks/{deckId}/guests/{uid}      a guest's device, with the name they gave
+//   decks/{deckId}/presence/{uid}    a member with the deck open: name, role, last seen
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -87,6 +89,34 @@ service cloud.firestore {
     function mayEditDeck(deckId) {
       let card = getAfter(cardPath(deckId)).data;
       return isMemberOf(card) && !card.trashed;
+    }
+
+    // ---- Who is online --------------------------------------------------------------------------
+
+    // A member's role, as the app shows it: the owner, an editor by email, or a guest. Only an
+    // anonymous account can be a guest, and it has no email to test, so guests are told apart first.
+    function memberRole(card) {
+      return isOwnerOf(card) ? 'owner' : (isGuestOf(card) ? 'guest' : 'editor');
+    }
+
+    // The name a member is shown by: a Google account's own name (or its email if it has none), or
+    // the name a guest gave when joining. Taken from the sign-in or the guest record, never from the
+    // writer, so nobody can appear online as somebody else.
+    function presenceName(deckId) {
+      let googleName = request.auth.token.get('name', '');
+      return isAnonymous()
+        ? get(guestPath(deckId, request.auth.uid)).data.name
+        : (googleName is string && googleName != '' ? googleName : signedInEmail());
+    }
+
+    // Written when a member opens a deck and every half minute while it stays open.
+    function isValidPresence(deckId, data) {
+      let card = get(cardPath(deckId)).data;
+      return isMemberOf(card) && !card.trashed
+        && hasExactly(data, ['name', 'role', 'seenAt'], [])
+        && data.seenAt == request.time
+        && data.role == memberRole(card)
+        && data.name == presenceName(deckId);
     }
 
     // ---- Shared checks -------------------------------------------------------------------------
@@ -493,6 +523,17 @@ service cloud.firestore {
           && guestUid == request.auth.uid
           && isValidGuest(deckId, request.resource.data);
         allow delete: if isOwnerOf(get(cardPath(deckId)).data);
+      }
+
+      // Who has the deck open. Members see each other; each writes only their own record, and the
+      // owner may clear one (removing a guest does).
+      match /presence/{uid} {
+        allow get, list: if isMemberOf(get(cardPath(deckId)).data);
+        allow create, update: if request.auth != null
+          && uid == request.auth.uid
+          && isValidPresence(deckId, request.resource.data);
+        allow delete: if request.auth != null
+          && (uid == request.auth.uid || isOwnerOf(get(cardPath(deckId)).data));
       }
 
       match /index/{name} {

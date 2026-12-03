@@ -168,6 +168,7 @@ export async function removeGuest(deckId: string, guestUid: string): Promise<voi
   })
   batch.delete(doc(db, 'decks', deckId, 'guests', guestUid))
   batch.delete(doc(db, 'decks', deckId, 'joins', guestUid))
+  batch.delete(doc(db, 'decks', deckId, 'presence', guestUid))
   await guarded(batch.commit())
 }
 
