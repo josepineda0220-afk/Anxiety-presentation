@@ -158,9 +158,12 @@ box is being edited, and clears when the backdrop changes.
 - **Changes are live.** Everyone viewing or editing the deck, including link viewers, sees changes as they are
   saved.
 - **Who's online.** While editing, the other people who have the deck open (the owner, editors and guests) appear on
-  the right edge, on a wheel like a phone's time picker: scroll it to see everyone. It isn't shown when nobody else
-  is there. Someone drops off the list when they close the deck or switch away from it, or within about a minute if
-  their device goes offline.
+  the right edge as circles with their initials, on a wheel like a phone's time picker. The one in the middle is
+  highlighted and the others fade the further they are from it; scroll the wheel to see everyone, and point at a
+  circle for the person's name. Like the deck bar, the wheel shows while you move the pointer or touch the screen and
+  fades away when you stop. It also shows for a moment when someone joins or leaves; nothing else other people do
+  brings it back on your screen. It isn't shown when nobody else is there. Someone drops off the list
+  when they close the deck or switch away from it, or within about a minute if their device goes offline.
 - **Each part saves on its own.** Every section and every text box saves a moment after editing stops, so people
   editing different parts never interfere with each other.
 - **The save badge** in the toolbar shows the current state:

@@ -295,65 +295,45 @@ html[data-fold='cover'] .deck-bar-title {
   display: none;
 }
 
-/* Who else is online: a time-picker wheel on the right edge, in the app's black frosted glass. */
-.online-now {
+/* Who else is online: initials on a time-picker wheel at the right edge, with no frame around them. Like the
+   deck bar, it fades out while the pointer is still. */
+.online-now-place {
   position: fixed;
   top: 50%;
-  right: max(16px, env(safe-area-inset-right));
+  right: max(14px, env(safe-area-inset-right));
   z-index: 2;
-  width: 196px;
-  margin-top: -60px;
-  padding: 10px 8px 8px;
-  border: 1px solid var(--glass-edge);
-  border-radius: 20px;
-  background: var(--glass);
-  box-shadow:
-    0 18px 50px rgb(0 0 0 / 40%),
-    var(--glass-shine);
-  color: var(--ink);
-  font:
-    500 13px/1 'Inter Variable',
-    system-ui,
-    sans-serif;
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
+  translate: 0 -50%;
+}
+
+.online-now {
   user-select: none;
   -webkit-user-select: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
 }
 
-.online-now-header {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-bottom: 8px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.online-now-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #34c759;
-  box-shadow: 0 0 8px rgb(52 199 89 / 70%);
-}
-
-.online-now-count {
-  color: var(--ink-soft);
-  font-weight: 500;
+.online-now[data-active],
+.online-now:hover,
+.online-now:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+  transition-duration: 0.2s;
 }
 
 .online-now-wheel {
   position: relative;
+  width: 36px;
 }
 
-/* The highlight the middle row sits in, as in the picker. */
+/* The highlight the middle circle sits in, as in the picker. */
 .online-now-pill {
   position: absolute;
-  inset-inline: 0;
-  border-radius: 9px;
-  background: rgb(255 255 255 / 11%);
+  left: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 14%);
   pointer-events: none;
 }
 
@@ -373,8 +353,8 @@ html[data-fold='cover'] .deck-bar-title {
 }
 
 .online-now-scroller[data-fade] {
-  -webkit-mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent);
-  mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent);
+  -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+  mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
 }
 
 .online-now-scroller ul {
@@ -384,32 +364,28 @@ html[data-fold='cover'] .deck-bar-title {
 }
 
 .online-now-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 12px;
-  color: var(--ink-soft);
-  font-size: 15px;
+  display: grid;
+  place-items: center;
   cursor: default;
   scroll-snap-align: center;
   transform-origin: center;
   backface-visibility: hidden;
 }
 
-.online-now-row[data-centre] {
-  color: var(--ink);
-}
-
-.online-now-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.online-now-role {
-  flex: none;
-  color: var(--ink-soft);
-  font-size: 12px;
+.online-now-avatar {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: hsl(var(--hue) 42% 34%);
+  /* No frame around the wheel, so each circle carries its own edge and shadow over the slide. */
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 16%),
+    0 2px 8px rgb(0 0 0 / 45%);
+  color: #fff;
+  font:
+    600 13px/1 'Inter Variable',
+    system-ui,
+    sans-serif;
 }
