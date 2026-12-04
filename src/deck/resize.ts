@@ -36,3 +36,16 @@ export function fitSize(handle: ResizeHandle): { width?: undefined; height?: und
     ...(handle !== 'width' && { height: undefined }),
   }
 }
+
+/**
+ * The size a drag on an image's corner asks for, in stage units: its shape stays the same, and it
+ * stays on screen and no narrower than MIN_WIDTH.
+ */
+export function dragImageSize({ rect, dx, dy, unit, screen }: Omit<Drag, 'handle'>): { width: number; height: number } {
+  const aspect = rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 1
+  // Whichever way the pointer moved further sets the size, so the corner follows it either way.
+  const wanted = Math.max(rect.width + dx, (rect.height + dy) * aspect)
+  const most = Math.min(screen.width - rect.left, (screen.height - rect.top) * aspect)
+  const width = clamp(wanted, MIN_WIDTH * unit, most)
+  return { width: width / unit, height: width / aspect / unit }
+}

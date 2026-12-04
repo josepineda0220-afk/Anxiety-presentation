@@ -1,6 +1,16 @@
 import { motion } from 'motion/react'
 import { stepSlide } from '../slides'
-import { AddBoxButton, DoneButton, EditTextButton, Icon, SyncBadge, rowMotion, useActiveSlide } from './parts'
+import {
+  AddBoxButton,
+  AddImageButton,
+  DoneButton,
+  EditTextButton,
+  Icon,
+  ImageProblem,
+  SyncBadge,
+  rowMotion,
+  useActiveSlide,
+} from './parts'
 
 /** The tools folded down to one bar: slide arrows, a new text box, and the save state. */
 export function CompactToolbar({ onExpand }: { onExpand: () => void }) {
@@ -44,8 +54,10 @@ export function CompactToolbar({ onExpand }: { onExpand: () => void }) {
       )}
       <span className="tool-sep" />
       <AddBoxButton />
+      <AddImageButton />
       <EditTextButton />
       <span className="tool-sep" />
+      <ImageProblem />
       <SyncBadge />
       <DoneButton />
     </motion.div>

@@ -76,7 +76,7 @@ The tools appear in three rows:
    beside the tabs.
 2. **This slide:** move between the section's slides, add (**+**) or remove (**−**) slides, open the
    **3D model** settings, and set the slide's look (see below).
-3. **Text:** add and edit text boxes, set their formatting, and see the save status. The clock icon opens the
+3. **Text:** add text boxes and images, edit and format text, and see the save status. The clock icon opens the
    version history, and **Done** returns to presenting.
 
 Tools with several choices (**Side**, **Backdrop**, **Cursor**, **Dots**, **Size**, **Colour** and **Box**) show only
@@ -116,7 +116,23 @@ The tools adapt to the screen:
 - with nothing selected while typing, they apply to what is typed next;
 - with a box selected but not being edited, they change all of its text.
 
-**Clear** and **Frosted** set the look of the whole box.
+**Clear** and **Frosted** set the look of the whole box, and the three alignment buttons line its text up on the
+left, in the centre or on the right. With no box selected, these choices are kept for the next box.
+
+### Images
+
+| Task            | Mouse                                                         | Touchscreen            |
+| --------------- | ------------------------------------------------------------- | ---------------------- |
+| Add an image    | **Image**, paste one (`⌘V`/`Ctrl+V`), or drop it on the slide | **Image**              |
+| Move an image   | Drag it                                                       | Drag it                |
+| Resize an image | Drag its corner handle                                        | Drag its corner handle |
+| Delete an image | `Delete`, or the bin icon                                     | The bin icon           |
+
+**Image** takes JPEG, PNG, WebP, GIF and SVG files, and HEIC photos where the browser can open them. Pictures are
+made smaller before they are saved (up to 2048 pixels on the longest side, 900 KB at most), and the location and
+camera details a phone writes into a photo are left out. A GIF that is already small enough is kept as it is, so it
+still moves. An image keeps its shape when resized. Everyone who can open the deck sees its images, and copies and
+exported `.deck` files keep them.
 
 ### 3D model
 

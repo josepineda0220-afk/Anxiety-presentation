@@ -2,8 +2,9 @@
  * Deck files: a whole deck saved to, or read from, a file on someone's device.
  *
  * A `.deck` file is a zip, like a .pptx, holding `deck.json` and, when the deck has them, `model.json`
- * (its model's parts and the names given them) and `model.bin` (an imported model's glTF file). Importing also accepts the plain JSON
- * backups the single-deck version of the app wrote (`format: 'deck-backup'`).
+ * (its model's parts and the names given them), `model.bin` (an imported model's glTF file), and
+ * `images.json` with `images/{id}` (each image's kind and size, and its file). Importing also accepts
+ * the plain JSON backups the single-deck version of the app wrote (`format: 'deck-backup'`).
  *
  * This module has no Firebase imports, so tests can use it freely.
  */
@@ -13,8 +14,11 @@ import {
   LIMITS,
   MODEL_PATTERN,
   SCHEMA_VERSION,
+  ID_PATTERN,
   cleanTitle,
   deckToSnapshot,
+  imageIdsOf,
+  imageInfoFromDoc,
   readSnapshot,
   snapshotProblem,
   snapshotToDeck,
@@ -22,6 +26,7 @@ import {
   modelRecordId,
   modelRecordToDoc,
   type DeckSnapshot,
+  type ImageFile,
   type ModelRecord,
 } from './schema'
 
@@ -32,6 +37,8 @@ export const MAX_FILE_BYTES = 40 * 1024 * 1024
 const DECK_ENTRY = 'deck.json'
 const MODEL_ENTRY = 'model.json'
 const MODEL_FILE_ENTRY = 'model.bin'
+const IMAGES_ENTRY = 'images.json'
+const IMAGE_FOLDER = 'images/'
 const FORMAT_VERSION = 1
 
 /** What a deck file holds. */
@@ -43,6 +50,8 @@ export interface DeckFileContent {
   modelRecord?: ModelRecord
   /** An imported model's file. */
   modelBytes?: Uint8Array
+  /** The images the deck's boxes show. */
+  images?: ImageFile[]
 }
 
 /** A file that cannot be imported, with the reason in words for the person importing it. */
@@ -70,12 +79,19 @@ export function encodeDeckFile(content: DeckFileContent, app: string, now = new 
     // Model files are compressed already.
     if (content.modelBytes) files[MODEL_FILE_ENTRY] = [content.modelBytes, { level: 0 }]
   }
+  if (content.images?.length) {
+    const info = Object.fromEntries(content.images.map(({ id, type, width, height }) => [id, { type, width, height }]))
+    files[IMAGES_ENTRY] = strToU8(JSON.stringify(info, null, 2))
+    // Image files are compressed already.
+    for (const image of content.images) files[`${IMAGE_FOLDER}${image.id}`] = [image.bytes, { level: 0 }]
+  }
   return zipSync(files, { level: 6 })
 }
 
 const isZip = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04
 
-const ENTRIES = [DECK_ENTRY, MODEL_ENTRY, MODEL_FILE_ENTRY]
+const ENTRIES = [DECK_ENTRY, MODEL_ENTRY, MODEL_FILE_ENTRY, IMAGES_ENTRY]
+const isImageEntry = (name: string) => name.startsWith(IMAGE_FOLDER) && ID_PATTERN.test(name.slice(IMAGE_FOLDER.length))
 
 function parseJson(bytes: Uint8Array): unknown {
   try {
@@ -85,26 +101,58 @@ function parseJson(bytes: Uint8Array): unknown {
   }
 }
 
-/** The deck's JSON, and its model's record and file if it has them. */
-function readEntries(bytes: Uint8Array): { deck: unknown; model?: unknown; modelBytes?: Uint8Array } {
+interface Entries {
+  deck: unknown
+  model?: unknown
+  modelBytes?: Uint8Array
+  images?: unknown
+  imageFiles?: Record<string, Uint8Array>
+}
+
+/** The deck's JSON, its model's record and file, and its images, as far as it has them. */
+function readEntries(bytes: Uint8Array): Entries {
   if (!isZip(bytes)) return { deck: parseJson(bytes) }
   let files: Record<string, Uint8Array>
   try {
     files = unzipSync(bytes, {
-      filter: (file) => ENTRIES.includes(file.name) && file.originalSize <= MAX_FILE_BYTES,
+      filter: (file) =>
+        (ENTRIES.includes(file.name) && file.originalSize <= MAX_FILE_BYTES) ||
+        (isImageEntry(file.name) && file.originalSize <= LIMITS.imageBytes),
     })
   } catch {
     throw new DeckFileError('This file is damaged, so it cannot be opened.')
   }
   const entry = files[DECK_ENTRY]
   if (!entry) throw new DeckFileError('This zip file is not a deck: it has no deck.json inside.')
-  let model: unknown
-  try {
-    model = files[MODEL_ENTRY] ? (JSON.parse(strFromU8(files[MODEL_ENTRY])) as unknown) : undefined
-  } catch {
-    model = undefined
+  const optionalJson = (name: string): unknown => {
+    try {
+      return files[name] ? (JSON.parse(strFromU8(files[name])) as unknown) : undefined
+    } catch {
+      return undefined
+    }
   }
-  return { deck: parseJson(entry), model, modelBytes: files[MODEL_FILE_ENTRY] }
+  const imageFiles = Object.fromEntries(
+    Object.entries(files)
+      .filter(([name]) => isImageEntry(name))
+      .map(([name, file]) => [name.slice(IMAGE_FOLDER.length), file]),
+  )
+  return {
+    deck: parseJson(entry),
+    model: optionalJson(MODEL_ENTRY),
+    modelBytes: files[MODEL_FILE_ENTRY],
+    images: optionalJson(IMAGES_ENTRY),
+    imageFiles,
+  }
+}
+
+/** The images the deck shows that the file holds whole. Any other is left out, and shows as missing. */
+function readImageEntries(entries: Entries, ids: string[]): ImageFile[] {
+  const info = typeof entries.images === 'object' && entries.images !== null ? entries.images : {}
+  return ids.flatMap((id) => {
+    const about = Object.hasOwn(info, id) ? imageInfoFromDoc((info as Record<string, unknown>)[id]) : null
+    const bytes = entries.imageFiles?.[id]
+    return about && bytes && bytes.byteLength > 0 ? [{ id, ...about, bytes }] : []
+  })
 }
 
 /** Reads a deck file, checking everything the cloud would refuse. Throws DeckFileError. */
@@ -137,6 +185,8 @@ export function decodeDeckFile(bytes: Uint8Array): DeckFileContent {
   const model = typeof file.model === 'string' && MODEL_PATTERN.test(file.model) ? file.model : DEFAULT_MODEL
   const title = cleanTitle(typeof file.title === 'string' ? file.title : '', 'Imported deck')
   const content: DeckFileContent = { title, model, deck }
+  const images = readImageEntries(entries, imageIdsOf(Object.values(deck.boxes)))
+  if (images.length > 0) content.images = images
   // The model comes along if it is whole; otherwise the deck opens with the brain.
   const record = entries.model === undefined ? null : modelRecordFromDoc(modelRecordId(model), entries.model)
   if (record?.kind === 'builtin' && !model.startsWith('uploaded:')) content.modelRecord = record

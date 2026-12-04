@@ -3,6 +3,7 @@ import { AnimatePresence, useIsPresent } from 'motion/react'
 import { useShallow } from 'zustand/react/shallow'
 import { useStage } from '../stage/focusStore'
 import { useDeck } from './deckStore'
+import { addPictures, hasPictures } from './images'
 import { finishEditing, TextBoxView } from './TextBox'
 import { DEFAULT_BRAIN_SIDE } from '../data/sections'
 import { BrainSideContext } from './textSide'
@@ -30,11 +31,32 @@ function useShownSide() {
   return shown
 }
 
-/** The text boxes over the stage. Each slide has its own, and they crossfade with the brain. */
+/** In input mode, a picture pasted anywhere goes on the current slide. */
+function usePastePictures(inputMode: boolean) {
+  useEffect(() => {
+    if (!inputMode) return
+    const onPaste = (event: ClipboardEvent) => {
+      const files = Array.from(event.clipboardData?.files ?? [])
+      if (!hasPictures(files)) return
+      // Into a form field, a paste is that field's. Into a text box, text that also came with a
+      // picture of itself (as a word processor copies it) is pasted as text.
+      const target = event.target as HTMLElement | null
+      if (target && ['INPUT', 'TEXTAREA'].includes(target.tagName)) return
+      if (target?.isContentEditable && event.clipboardData?.types.includes('text/plain')) return
+      event.preventDefault()
+      void addPictures(files)
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [inputMode])
+}
+
+/** The text boxes and images over the stage. Each slide has its own, and they crossfade with the brain. */
 export function TextLayer() {
   const slide = useDeck((s) => s.slide)
   const inputMode = useDeck((s) => s.inputMode)
   const side = useShownSide()
+  usePastePictures(inputMode)
   return (
     <BrainSideContext.Provider value={side}>
       <div
@@ -47,6 +69,17 @@ export function TextLayer() {
           if (useDeck.getState().editingId && !target.closest('.tb[data-editing]')) finishEditing()
           // A press on empty space, not on a box, clears the selection.
           if (!target.closest('.tb')) useDeck.getState().select(null)
+        }}
+        // A picture dropped on the slide lands where it was dropped.
+        onDragOver={(event) => {
+          if (!inputMode || !event.dataTransfer.types.includes('Files')) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+        }}
+        onDrop={(event) => {
+          if (!inputMode || !hasPictures(event.dataTransfer.files)) return
+          event.preventDefault()
+          void addPictures(Array.from(event.dataTransfer.files), { x: event.clientX, y: event.clientY })
         }}
       >
         <AnimatePresence initial={false}>

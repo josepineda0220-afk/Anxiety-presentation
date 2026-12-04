@@ -32,6 +32,25 @@ describe('stored documents', () => {
     }
   })
 
+  it('round-trips a box’s alignment, saving nothing for the left', () => {
+    for (const align of ['center', 'right'] as const) {
+      const box = boxToData({ ...SAMPLE_BOXES[0], align })
+      expect(box.align).toBe(align)
+      expect(boxFromDoc(partDocument('box', box, null, 1, 'uid'))).toEqual(box)
+    }
+    expect(boxToData({ ...SAMPLE_BOXES[0], align: 'left' })).not.toHaveProperty('align')
+    expect(boxFromDoc({ ...boxToData(SAMPLE_BOXES[0]), align: 'justify' })).not.toHaveProperty('align')
+  })
+
+  it('round-trips an image box, and keeps it in a snapshot though it has no text', () => {
+    const image = { ...SAMPLE_BOXES[0], id: 'pic', text: '', image: 'img-1', width: 30, height: 20 }
+    const data = boxToData(image)
+    expect(boxFromDoc(partDocument('box', data, null, 1, 'uid'))).toEqual(data)
+    expect(deckToSnapshot(SAMPLE_SECTIONS, [image]).boxes).toEqual({ pic: data })
+    expect(boxFromDoc({ ...data, image: 'not/an id' })).not.toHaveProperty('image')
+    expect(partProblem('box', { ...data, image: 'not/an id' })).toMatch(/image/)
+  })
+
   it('round-trips a box with mixed sizes and colours', () => {
     const box = boxToData({ ...SAMPLE_BOXES[0], sizes: 'h0-3', colors: 'g1-2,k3-4' })
     expect(boxFromDoc(partDocument('box', box, null, 1, 'uid'))).toEqual(box)

@@ -69,6 +69,56 @@
   left: 0.15em;
 }
 
+/* Lines lined up in the middle or on the right. A bullet's dot then sits just before its words. */
+.tb[data-align='center'] .tb-text {
+  text-align: center;
+}
+
+.tb[data-align='right'] .tb-text {
+  text-align: right;
+}
+
+.tb[data-align] .tb-bullet {
+  padding-left: 0;
+}
+
+.tb[data-align] .tb-bullet::before {
+  position: static;
+  margin-right: 0.45em;
+}
+
+/* An image box: the picture fills it, at the size the box was given. */
+.tb[data-kind='image'] {
+  padding: 0;
+  max-width: none;
+  border-radius: calc(var(--u) * 0.6);
+}
+
+.tb-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.tb-image-wait {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 1px dashed rgb(255 255 255 / 30%);
+  border-radius: inherit;
+  background: rgb(255 255 255 / 6%);
+  color: var(--ink-grey);
+  font:
+    400 calc(var(--u) * 0.95) / 1.4 'Inter Variable',
+    system-ui,
+    sans-serif;
+  text-align: center;
+}
+
 /* The widest a box grows on its own. A box with mixed text takes the widest of the sizes it uses. */
 .tb[data-style='title'] {
   --tb-max: 48;
@@ -1766,4 +1816,18 @@ html[data-fold='cover'] .model-panel-header h2 {
     width: min(360px, 48vw);
     max-height: none;
   }
+}
+
+/* Why a picture could not be added. A tap dismisses it. */
+.toolbar .tool-problem {
+  max-width: 22em;
+  height: auto;
+  min-height: 32px;
+  padding: 4px 10px;
+  background: rgb(255 92 92 / 16%);
+  color: #ffc9c9;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: left;
+  white-space: normal;
 }

@@ -40,6 +40,36 @@ const expectRefused = (bytes: Uint8Array, message: RegExp) => {
   expect(() => decodeDeckFile(bytes)).toThrow(message)
 }
 
+describe('images in deck files', () => {
+  const withImages = () => {
+    const boxes = [
+      ...SAMPLE_BOXES,
+      { ...SAMPLE_BOXES[0], id: 'pic-1', text: '', image: 'img-1', width: 30, height: 20 },
+      { ...SAMPLE_BOXES[0], id: 'pic-2', text: '', image: 'img-gone', width: 30, height: 20 },
+    ]
+    return deckToSnapshot(SAMPLE_SECTIONS, boxes)
+  }
+  const image = { id: 'img-1', type: 'image/webp' as const, width: 1600, height: 900, bytes: new Uint8Array([1, 2, 3]) }
+
+  it('round-trips the images a deck shows', () => {
+    const deck = withImages()
+    const bytes = encodeDeckFile({ title: 'Pictures', model: DEFAULT_MODEL, deck, images: [image] }, 'Decks')
+    expect(Object.keys(unzipSync(bytes)).sort()).toEqual(['deck.json', 'images.json', 'images/img-1'])
+    const read = decodeDeckFile(bytes)
+    expect(read.images).toEqual([image])
+    // A box whose image the file lacks stays, and shows as missing.
+    expect(read.deck.boxes['pic-2']).toMatchObject({ image: 'img-gone' })
+  })
+
+  it('leaves out images that no box shows, or whose kind or size is wrong', () => {
+    const deck = withImages()
+    const files = unzipSync(encodeDeckFile({ title: 'Pictures', model: DEFAULT_MODEL, deck, images: [image] }, 'Decks'))
+    const info = { 'img-1': { type: 'text/html', width: 10, height: 10 }, stray: image }
+    const bytes = zipSync({ ...files, 'images.json': json(info), 'images/stray': new Uint8Array([9]) })
+    expect(decodeDeckFile(bytes).images).toBeUndefined()
+  })
+})
+
 describe('deck files', () => {
   it('round-trips a deck through a .deck file', () => {
     const deck = sampleDeck()

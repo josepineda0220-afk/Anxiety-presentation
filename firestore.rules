@@ -17,7 +17,8 @@ rules_version = '2';
 //   decks/{deckId}                   card: title, owner, editors, link sharing, model, trash
 //   decks/{deckId}/index/main        index: section order, box ids, snapshot bookkeeping
 //   decks/{deckId}/sections/{id}     one section and its slides
-//   decks/{deckId}/boxes/{id}        one text box
+//   decks/{deckId}/boxes/{id}        one text box, or an image on a slide
+//   decks/{deckId}/images/{id}       an image's file, written once and never changed
 //   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
 //   decks/{deckId}/invites/{id}      the guest link: who made it and when
 //   decks/{deckId}/inviteSecrets/{id}  its salted password hash: never readable
@@ -369,7 +370,7 @@ service cloud.firestore {
     function isValidBox(data) {
       return hasExactly(data,
           ['schemaVersion', 'revision', 'updatedAt', 'updatedBy', 'slide', 'text', 'x', 'y', 'style', 'color', 'look', 'deleted'],
-          ['width', 'height', 'sizes', 'colors'])
+          ['width', 'height', 'sizes', 'colors', 'align', 'image'])
         && isStamped(data)
         && isId(data.slide)
         && data.text is string
@@ -383,7 +384,25 @@ service cloud.firestore {
         && data.look in ['clear', 'frosted']
         && (!('width' in data) || isNumberIn(data.width, 1, 200))
         && (!('height' in data) || isNumberIn(data.height, 1, 200))
+        && (!('align' in data) || data.align in ['center', 'right'])
+        // An image box names one of the deck's images.
+        && (!('image' in data) || isId(data.image))
         && data.deleted is bool;
+    }
+
+    // ---- Images --------------------------------------------------------------------------------
+
+    // A picture, in one document of up to 900 KB. Its kind of file is one a browser shows as an image.
+    function isValidImage(data) {
+      return hasExactly(data, ['schemaVersion', 'revision', 'updatedAt', 'updatedBy', 'type', 'width', 'height', 'data'], [])
+        && isStamped(data)
+        && data.revision == 1
+        && data.type in ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+        && data.width is int && data.width >= 1 && data.width <= 4096
+        && data.height is int && data.height >= 1 && data.height <= 4096
+        && data.data is bytes
+        && data.data.size() >= 1
+        && data.data.size() <= 921600;
     }
 
     // ---- Versions ------------------------------------------------------------------------------
@@ -557,6 +576,12 @@ service cloud.firestore {
       match /boxes/{boxId} {
         allow get: if mayReadDeck(deckId);
         allow create, update: if mayEditDeck(deckId) && isId(boxId) && isValidBox(request.resource.data);
+      }
+
+      // Written once and never changed or removed, so every version of the deck finds its pictures.
+      match /images/{imageId} {
+        allow get: if mayReadDeck(deckId);
+        allow create: if mayEditDeck(deckId) && isId(imageId) && isValidImage(request.resource.data);
       }
 
       match /versions/{seq} {

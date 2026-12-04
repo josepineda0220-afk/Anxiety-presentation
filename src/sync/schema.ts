@@ -5,7 +5,8 @@
  *   decks/{deckId}                   the card: title, owner, who else may edit, link sharing, model
  *   decks/{deckId}/index/main        the index: section order, box ids, snapshot bookkeeping
  *   decks/{deckId}/sections/{id}     one section and its slides
- *   decks/{deckId}/boxes/{id}        one text box
+ *   decks/{deckId}/boxes/{id}        one text box, or an image on a slide
+ *   decks/{deckId}/images/{id}       an image's file, written once and never changed
  *   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
  *   decks/{deckId}/models/{modelId}  a model's parts: their names and glow colours
  *   decks/{deckId}/models/{modelId}/chunks/{n}   an imported model's file, in pieces, never changed
@@ -66,7 +67,43 @@ export const LIMITS = {
   modelBytes: 25 * 1024 * 1024,
   chunkBytes: 900 * 1024,
   modelChunks: 30,
+  /** An image's file, in one document. Larger pictures are made smaller before they are saved. */
+  imageBytes: 900 * 1024,
+  /** The longest side of an image, in pixels. */
+  imagePixels: 4096,
 } as const
+
+// ---- Images -------------------------------------------------------------------------------------
+
+/** The kinds of image file a deck keeps. Anything else is redrawn as one of these first. */
+export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'] as const
+export type ImageType = (typeof IMAGE_TYPES)[number]
+
+/** An image of a deck: what kind of file it is, its size in pixels, and the file. */
+export interface ImageFile {
+  id: string
+  type: ImageType
+  width: number
+  height: number
+  bytes: Uint8Array
+}
+
+/** Reads what an image document or deck file says about an image, or null if it is not one. */
+export function imageInfoFromDoc(raw: unknown): Pick<ImageFile, 'type' | 'width' | 'height'> | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const { type, width, height } = raw as Record<string, unknown>
+  const isSide = (value: unknown): value is number =>
+    Number.isInteger(value) && (value as number) >= 1 && (value as number) <= LIMITS.imagePixels
+  if (!(IMAGE_TYPES as readonly unknown[]).includes(type) || !isSide(width) || !isSide(height)) return null
+  return { type: type as ImageType, width, height }
+}
+
+/** The ids of the images a deck's boxes show, each once. */
+export function imageIdsOf(boxes: Iterable<{ image?: string }>): string[] {
+  const ids = new Set<string>()
+  for (const box of boxes) if (box.image) ids.add(box.image)
+  return [...ids]
+}
 
 /** How often the app saves a version while people edit. The rules allow one every 4 minutes or more. */
 export const SNAPSHOT_INTERVAL_MS = 5 * 60_000
@@ -419,8 +456,13 @@ export function boxToData(box: TextBox): BoxData {
   if (box.colors) data.colors = box.colors
   if (box.width !== undefined && box.width >= 1) data.width = Math.min(box.width, LIMITS.boxSize)
   if (box.height !== undefined && box.height >= 1) data.height = Math.min(box.height, LIMITS.boxSize)
+  if (box.align === 'center' || box.align === 'right') data.align = box.align
+  if (box.image !== undefined) data.image = box.image
   return data
 }
+
+/** Whether a box has anything to keep: some text, or an image. */
+export const hasContent = (box: Pick<BoxData, 'text' | 'image'>) => box.image !== undefined || box.text.trim() !== ''
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
@@ -464,6 +506,8 @@ export function boxFromDoc(raw: unknown): BoxData | null {
   if (typeof raw.colors === 'string' && raw.colors) box.colors = raw.colors
   if (Number.isFinite(raw.width)) box.width = raw.width as number
   if (Number.isFinite(raw.height)) box.height = raw.height as number
+  if (raw.align === 'center' || raw.align === 'right') box.align = raw.align
+  if (typeof raw.image === 'string' && ID_PATTERN.test(raw.image)) box.image = raw.image
   return box
 }
 
@@ -521,6 +565,7 @@ export function partProblem(kind: PartKind, data: PartData | null): string | nul
       return 'This text box changes size or colour too many times. Make more of it match.'
     }
     if (!ID_PATTERN.test(box.slide)) return 'This text box is on a slide the deck does not know.'
+    if (box.image !== undefined && !ID_PATTERN.test(box.image)) return 'This image is not one the deck knows.'
     return null
   }
   const section = data as SectionData
@@ -602,7 +647,7 @@ export function deckToSnapshot(sections: Section[], boxes: TextBox[]): DeckSnaps
     snapshot.sections[section.id] = sectionToData(section)
   }
   for (const box of boxes) {
-    if (box.text.trim()) snapshot.boxes[box.id] = boxToData(box)
+    if (hasContent(box)) snapshot.boxes[box.id] = boxToData(box)
   }
   return snapshot
 }

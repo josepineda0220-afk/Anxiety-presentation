@@ -1322,3 +1322,88 @@ describe('who is online', () => {
     await assertFails(here(guest(), GUEST, 'Sam', 'guest'))
   })
 })
+
+describe('images', () => {
+  const IMAGE = `${DECK}/images/img-1`
+  const GUEST = 'guest-uid'
+  const guest = (): Firestore =>
+    env.authenticatedContext(GUEST, { firebase: { sign_in_provider: 'anonymous' } }).firestore() as unknown as Firestore
+  const imageDoc = (uid = OWNER.uid, overrides: Record<string, unknown> = {}, size = 1000) => ({
+    schemaVersion: SCHEMA_VERSION,
+    revision: 1,
+    updatedAt: serverTimestamp(),
+    updatedBy: uid,
+    type: 'image/webp',
+    width: 1600,
+    height: 900,
+    data: Bytes.fromUint8Array(new Uint8Array(size)),
+    ...overrides,
+  })
+
+  it('lets the owner, editors and guests add one, and nobody else', async () => {
+    await seedCard({ guestUids: [GUEST] })
+    await assertSucceeds(setDoc(doc(owner(), IMAGE), imageDoc()))
+    await assertSucceeds(setDoc(doc(editor(), `${DECK}/images/img-2`), imageDoc(EDITOR.uid)))
+    await assertSucceeds(setDoc(doc(guest(), `${DECK}/images/img-3`), imageDoc(GUEST)))
+    await assertFails(setDoc(doc(stranger(), `${DECK}/images/img-4`), imageDoc(STRANGER.uid)))
+    await assertFails(setDoc(doc(anonymous(), `${DECK}/images/img-5`), imageDoc('nobody')))
+    await assertFails(setDoc(doc(unverified(), `${DECK}/images/img-6`), imageDoc('sneaky-uid')))
+  })
+
+  it('adds none to a deck in the Trash', async () => {
+    await seedCard({ trashed: true })
+    await assertFails(setDoc(doc(owner(), IMAGE), imageDoc()))
+  })
+
+  it('lets whoever may read the deck see its images', async () => {
+    await seedCard({ linkAccess: 'view' })
+    await seed({ [IMAGE]: { ...imageDoc(), updatedAt: minutesAgo(1) } })
+    await assertSucceeds(getDoc(doc(anonymous(), IMAGE)))
+    await assertSucceeds(getDoc(doc(editor(), IMAGE)))
+    await seedCard()
+    await assertFails(getDoc(doc(stranger(), IMAGE)))
+    await assertFails(getDocs(collection(owner(), `${DECK}/images`)))
+  })
+
+  it('never lets an image be changed or removed, not even by the owner', async () => {
+    await seedCard()
+    await seed({ [IMAGE]: { ...imageDoc(), updatedAt: minutesAgo(1) } })
+    await assertFails(setDoc(doc(owner(), IMAGE), imageDoc(OWNER.uid, { revision: 2 })))
+    await assertFails(setDoc(doc(owner(), IMAGE), imageDoc()))
+    await assertFails(deleteDoc(doc(owner(), IMAGE)))
+  })
+
+  it('accepts only pictures a browser shows as images, in one document of up to 900 KB', async () => {
+    await seedCard()
+    await assertSucceeds(setDoc(doc(owner(), IMAGE), imageDoc(OWNER.uid, {}, 921600)))
+    const refused: [Record<string, unknown>, number?][] = [
+      [{}, 921601],
+      [{}, 0],
+      [{ type: 'image/svg+xml' }],
+      [{ type: 'text/html' }],
+      [{ width: 0 }],
+      [{ height: 4097 }],
+      [{ width: 12.5 }],
+      [{ data: 'not bytes' }],
+      [{ caption: 'extra field' }],
+      [{ updatedBy: EDITOR.uid }],
+    ]
+    for (const [i, [overrides, size]] of refused.entries()) {
+      await assertFails(setDoc(doc(owner(), `${DECK}/images/bad-${i}`), imageDoc(OWNER.uid, overrides, size)))
+    }
+    await assertFails(setDoc(doc(owner(), `${DECK}/images/bad.id`), imageDoc()))
+  })
+
+  it('lets a box show an image, and line its text up in the middle or on the right', async () => {
+    await seedCard()
+    const picture = { text: '', image: 'img-1', width: 30, height: 16.88 }
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/boxes/pic-1`), boxDoc(1, picture)))
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/pic-2`), boxDoc(1, { ...picture, image: 'bad/id' })))
+    await assertFails(setDoc(doc(owner(), `${DECK}/boxes/pic-3`), boxDoc(1, { ...picture, image: 7 })))
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/boxes/box-2`), boxDoc(1, { align: 'center' })))
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/boxes/box-3`), boxDoc(1, { align: 'right' })))
+    for (const align of ['left', 'justify', 1]) {
+      await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-${String(align)}`), boxDoc(1, { align })))
+    }
+  })
+})

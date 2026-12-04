@@ -20,6 +20,7 @@ import { APP_NAME } from './config'
 import { decodeDeckFile, deckFileName, downloadFile, encodeDeckFile, type DeckFileContent } from './deckFile'
 import { getFirebase, type AuthUser } from './firebase'
 import { BATCH_LIMIT, collectionFor, guarded, indexPath, readIndex } from './firestoreTransport'
+import { readImages, saveImages } from './images'
 import { copyModel, readModelForExport, saveModelRecord, uploadModel } from './models'
 import {
   BRAIN_RECORD_ID,
@@ -31,6 +32,8 @@ import {
   cardFromDoc,
   cleanTitle,
   deckToSnapshot,
+  hasContent,
+  imageIdsOf,
   isEmail,
   newId,
   normalizeEmail,
@@ -215,18 +218,20 @@ export async function readDeck(deckId: string): Promise<{ card: DeckCard; deck: 
   }
   for (const snapshot of boxDocs) {
     const data = snapshot.exists() ? boxFromDoc(snapshot.data()) : null
-    if (data && data.text.trim()) deck.boxes[snapshot.id] = data
+    if (data && hasContent(data)) deck.boxes[snapshot.id] = data
   }
   return { card, deck }
 }
 
 /**
- * Makes this person their own copy of a deck, model and all, and returns the copy's id. If the model
- * cannot be copied, the copy keeps its slides and shows the brain.
+ * Makes this person their own copy of a deck, model and images and all, and returns the copy's id. If
+ * the model cannot be copied, the copy keeps its slides and shows the brain.
  */
 export async function copyDeck(deckId: string): Promise<string> {
   const { card, deck } = await readDeck(deckId)
+  const images = await readImages(deckId, imageIdsOf(Object.values(deck.boxes)))
   const copyId = await createDeck({ title: `Copy of ${card.title}`, model: card.model, deck })
+  await saveImages(copyId, images)
   try {
     const model = await copyModel(deckId, copyId, card.model)
     if (model !== DEFAULT_MODEL) await updateCard(copyId, { model })
@@ -236,10 +241,11 @@ export async function copyDeck(deckId: string): Promise<string> {
   return copyId
 }
 
-/** Downloads a deck as a .deck file, with its imported model and the names given its parts. */
+/** Downloads a deck as a .deck file, with its images, its imported model and the names given its parts. */
 export async function exportDeck(deckId: string): Promise<void> {
   const { card, deck } = await readDeck(deckId)
   const model = await readModelForExport(deckId, card.model)
+  const images = await readImages(deckId, imageIdsOf(Object.values(deck.boxes)))
   const bytes = encodeDeckFile(
     {
       title: card.title,
@@ -247,16 +253,19 @@ export async function exportDeck(deckId: string): Promise<void> {
       deck,
       modelRecord: model?.record,
       modelBytes: model?.bytes ? new Uint8Array(model.bytes) : undefined,
+      images,
     },
     APP_NAME,
   )
   downloadFile(deckFileName(card.title), bytes, 'application/zip')
 }
 
-/** Reads a deck file and saves it as a new deck this person owns, model and all. Returns its id. */
+/** Reads a deck file and saves it as a new deck this person owns, images and model and all. Returns its id. */
 export async function importDeckFile(file: Blob): Promise<string> {
   const content = decodeDeckFile(new Uint8Array(await file.arrayBuffer()))
   const deckId = await createDeck(content)
+  // An image that does not save shows as missing; the rest of the deck is in.
+  if (content.images) await saveImages(deckId, content.images)
   const record = content.modelRecord
   try {
     if (record?.kind === 'builtin') {

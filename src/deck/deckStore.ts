@@ -32,11 +32,23 @@ import {
 export type TextStyle = 'title' | 'heading' | 'body' | 'small'
 export type TextColor = 'white' | 'grey' | 'black'
 export type BoxLook = 'clear' | 'frosted'
+export type TextAlign = 'left' | 'center' | 'right'
 
 export interface TextFormat {
   style: TextStyle
   color: TextColor
   look: BoxLook
+  /** How the lines of the text line up. Left out, they line up on the left. */
+  align?: TextAlign
+}
+
+/** A picture added to the deck, as a new image box needs it. */
+export interface NewImage {
+  /** The image's id in the deck (see src/sync/images.ts). */
+  id: string
+  /** Its size in pixels, for its shape on the slide. */
+  width: number
+  height: number
 }
 
 export interface TextBox extends TextFormat {
@@ -56,7 +68,15 @@ export interface TextBox extends TextFormat {
   width?: number
   /** Least height in stage units. Longer text still makes the box taller. Left out, it fits the text. */
   height?: number
+  /**
+   * Set, the box shows this image of the deck instead of text, at its width and height, and its text
+   * is empty. Its size and colour are kept only because every box has them.
+   */
+  image?: string
 }
+
+/** Whether a box is an image rather than text. */
+export const isImageBox = (box: Pick<TextBox, 'image'> | undefined) => box?.image !== undefined
 
 /** What a new box says before anything is typed. It starts selected, so typing replaces it. */
 export const STARTER_TEXT: Record<TextStyle, string> = {
@@ -95,6 +115,11 @@ interface DeckState {
   /** Puts sections in this order; sections it leaves out keep their place after these. */
   orderSections: (order: string[]) => void
   addBox: () => void
+  /**
+   * Adds an image to the current slide and selects it. `at` is where its top left corner goes, as
+   * fractions of the screen; left out, it goes where a new box would.
+   */
+  addImage: (image: NewImage, at?: { x: number; y: number }) => void
   updateBox: (id: string, patch: Partial<Omit<TextBox, 'id' | 'slide'>>) => void
   removeBox: (id: string) => void
   select: (id: string | null) => void
@@ -155,6 +180,19 @@ const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
 export function placeNewBox(boxesOnSlide: number): { x: number; y: number } {
   const step = boxesOnSlide % 6
   return { x: 0.07 + step * 0.012, y: 0.14 + step * 0.11 }
+}
+
+/** The longest an image is when added, in stage units across and down, so it fits beside the brain. */
+const IMAGE_FIT = { width: 34, height: 30 }
+
+/** An image's size on a slide, in stage units: as large as fits IMAGE_FIT, in its own shape. */
+export function imageBoxSize(image: Pick<NewImage, 'width' | 'height'>): { width: number; height: number } {
+  const aspect = image.width > 0 && image.height > 0 ? image.width / image.height : 1
+  const width = Math.min(IMAGE_FIT.width, IMAGE_FIT.height * aspect)
+  const height = width / aspect
+  // Within the size the rules accept, for a very long thin picture.
+  const round = (value: number) => Math.round(Math.min(Math.max(value, 1), LIMITS.boxSize) * 100) / 100
+  return { width: round(width), height: round(height) }
 }
 
 /** The cursor in the selected box, while it is being typed in. */
@@ -367,7 +405,30 @@ export const useDeck = create<DeckState>()(
             ...placeNewBox(onSlide),
             ...s.format,
           }
+          if (box.align === 'left') delete box.align
           return { boxes: [...boxes, box], selectedId: box.id, editingId: box.id, textCursor: null }
+        }),
+
+      addImage: (image, at) =>
+        set((s) => {
+          if (!s.slide) return {}
+          const boxes = finishEditing(s).boxes ?? s.boxes
+          const size = imageBoxSize(image)
+          const place = at
+            ? { x: Math.min(Math.max(at.x, 0), 1), y: Math.min(Math.max(at.y, 0), 1) }
+            : placeNewBox(boxes.filter((b) => b.slide === s.slide).length)
+          const box: TextBox = {
+            id: newId(),
+            slide: s.slide,
+            text: '',
+            style: 'body',
+            color: 'white',
+            look: 'clear',
+            ...place,
+            ...size,
+            image: image.id,
+          }
+          return { boxes: [...boxes, box], selectedId: box.id, editingId: null, textCursor: null }
         }),
 
       updateBox: (id, patch) => set((s) => ({ boxes: s.boxes.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
@@ -382,9 +443,12 @@ export const useDeck = create<DeckState>()(
       select: (id) => set((s) => ({ ...(s.editingId && s.editingId !== id ? finishEditing(s) : {}), selectedId: id })),
 
       startEditing: (id) =>
-        set((s) =>
-          s.editingId === id ? {} : { ...finishEditing(s), selectedId: id, editingId: id, textCursor: null },
-        ),
+        set((s) => {
+          if (s.editingId === id) return {}
+          // An image has no text to type in; it is only selected.
+          if (isImageBox(s.boxes.find((b) => b.id === id))) return { ...finishEditing(s), selectedId: id }
+          return { ...finishEditing(s), selectedId: id, editingId: id, textCursor: null }
+        }),
 
       stopEditing: () => set((s) => finishEditing(s)),
 
@@ -409,9 +473,15 @@ export const useDeck = create<DeckState>()(
         set((s) => {
           const selected = s.boxes.find((b) => b.id === s.selectedId)
           if (!selected) return { format: { ...s.format, ...patch } }
-          // The look belongs to the whole box; the size and colour to its text.
-          const { look, ...pick } = patch
+          // An image has no text to format.
+          if (isImageBox(selected)) return {}
+          // The look and the alignment belong to the whole box; the size and colour to its text.
+          const { look, align, ...pick } = patch
           let box: TextBox = look ? { ...selected, look } : selected
+          if (align) {
+            const { align: _old, ...rest } = box
+            box = align === 'left' ? rest : { ...rest, align }
+          }
           const cursor = typingCursor(s)
           let textCursor = s.textCursor
           const picking = Object.keys(pick).length > 0
@@ -422,7 +492,9 @@ export const useDeck = create<DeckState>()(
           }
           return {
             // While typing, remember just what was picked. Otherwise the next box copies this one.
-            format: cursor ? { ...s.format, ...patch } : { style: box.style, color: box.color, look: box.look },
+            format: cursor
+              ? { ...s.format, ...patch }
+              : { style: box.style, color: box.color, look: box.look, ...(box.align && { align: box.align }) },
             boxes: s.boxes.map((b) => (b === selected ? box : b)),
             textCursor,
           }

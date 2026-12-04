@@ -57,7 +57,8 @@ Decks are stored as plain data in Cloud Firestore. HTTPS protects them in transi
 | `decks/{deckId}`                        | Card: title, owner (uid and email), editor emails, link access, model, trash flag, times |
 | `decks/{deckId}/index/main`             | Index: section order, text box ids, snapshot bookkeeping                                 |
 | `decks/{deckId}/sections/{id}`          | One section and its slides                                                               |
-| `decks/{deckId}/boxes/{id}`             | One text box                                                                             |
+| `decks/{deckId}/boxes/{id}`             | One text box, or an image on a slide                                                     |
+| `decks/{deckId}/images/{id}`            | An image's file (JPEG, PNG, WebP or GIF, up to 900 KB), its type and size; written once  |
 | `decks/{deckId}/versions/{seq}`         | Append-only snapshots of the whole deck                                                  |
 | `decks/{deckId}/models/{id}`            | A model's parts: ids, names in the file, the names and glow colours people gave them     |
 | `decks/{deckId}/models/{id}/chunks/{n}` | An imported model's glTF file, in pieces of up to 900 KB, written once                   |
@@ -74,6 +75,18 @@ are defined in `src/sync/schema.ts` and enforced by `firestore.rules`, so the tw
 
 A new deck (blank, imported or copied) is written by `library.createDeck`: the card, then every part, then the index,
 in one batch for decks of up to about 450 parts.
+
+### Images
+
+An image on a slide is a box with an `image` field naming one of the deck's images and empty text, so it moves,
+resizes, syncs, merges and goes into versions like any box. The file itself is in `images/{id}`, one document,
+written once and never changed or removed, so an old version restored later still finds its pictures.
+`src/deck/imageFile.ts` redraws every picture on a canvas before it is saved, at most 2048 pixels on a side and
+small enough for the document; this also drops a photo's location and camera metadata. Only a GIF that already
+fits is kept as it is. `src/deck/images.ts` downloads each image once per page and shows it from a `blob:` URL.
+Copying, exporting and importing a deck bring its images along (`images.json` and `images/{id}` in a `.deck` file).
+
+A box's `align` (`center` or `right`; left when absent) lines up its text.
 
 ### Models
 
@@ -141,6 +154,8 @@ same limits as the rules, and always becomes a new deck.
 - documents contain exactly the expected fields, within size limits; `updatedBy` is the signed-in account,
   `updatedAt` is the server time and `revision` increases by exactly one;
 - versions can only be added, at most one every few minutes, and never changed;
+- an image can only be added by someone who may edit the deck, as one of the four image types within the size
+  limit, and never changed;
 - nothing is ever deleted, except the guest link and guests, by the deck's owner, and a guest device's own join
   record.
 
@@ -203,7 +218,7 @@ records. Removing a guest deletes theirs.
 
 - **Unit tests** (Vitest, `src/**/*.test.ts`): the sync engine, merging, the storage schema, deck files, routing,
   text formatting, box resizing, gestures and the deck store.
-- **Rules tests** (`tests/rules/`): the security rules, run against the Firestore emulator under a `demo-` project
+- **Rules tests** (`tests/rules/`): the security rules, images included, run against the Firestore emulator under a `demo-` project
   id, which cannot reach a real project. They cover owners, editors, strangers, unverified accounts and signed-out
   visitors against every kind of link access, and guests: joining with the guest link (right and wrong passwords,
   reuse across devices, reset and turned-off links, names, partial batches, left-over join records), that no one

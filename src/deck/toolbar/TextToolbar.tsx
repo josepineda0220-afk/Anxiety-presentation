@@ -1,7 +1,25 @@
 import { motion } from 'motion/react'
-import { shownTextFormat, useDeck, type BoxLook, type TextColor, type TextStyle } from '../deckStore'
+import {
+  isImageBox,
+  shownTextFormat,
+  useDeck,
+  type BoxLook,
+  type TextAlign,
+  type TextColor,
+  type TextStyle,
+} from '../deckStore'
 import { noteToolbarPress } from '../TextBox'
-import { AddBoxButton, DoneButton, EditTextButton, Icon, SyncBadge, rowMotion, type Option } from './parts'
+import {
+  AddBoxButton,
+  AddImageButton,
+  DoneButton,
+  EditTextButton,
+  Icon,
+  ImageProblem,
+  SyncBadge,
+  rowMotion,
+  type Option,
+} from './parts'
 import { ToolMenu } from './ToolMenu'
 
 const STYLES: Option<TextStyle>[] = [
@@ -22,7 +40,13 @@ const LOOKS: (Option<BoxLook> & { hint: string })[] = [
   { value: 'frosted', label: 'Frosted', hint: 'Text on a frosted glass panel' },
 ]
 
-/** The bottom row: text boxes, their size, colour and look, and the save state. */
+const ALIGNS: (Option<TextAlign> & { icon: string })[] = [
+  { value: 'left', label: 'Align left', icon: 'M2.5 4h11 M2.5 7h7 M2.5 10h11 M2.5 13h7' },
+  { value: 'center', label: 'Align centre', icon: 'M2.5 4h11 M4.5 7h7 M2.5 10h11 M4.5 13h7' },
+  { value: 'right', label: 'Align right', icon: 'M2.5 4h11 M6.5 7h7 M2.5 10h11 M6.5 13h7' },
+]
+
+/** The bottom row: text boxes and images, the text's size, colour, look and alignment, and the save state. */
 export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
   const selected = useDeck((s) => s.boxes.find((box) => box.id === s.selectedId))
   const format = useDeck((s) => s.format)
@@ -31,6 +55,9 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
   const deck = useDeck.getState()
   // With a box selected the box controls show and change that box. Otherwise they set up the next one.
   const shown = selected ?? format
+  const align = shown.align ?? 'left'
+  // An image has no text to format.
+  const image = isImageBox(selected)
 
   return (
     <motion.div
@@ -45,6 +72,7 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
       onMouseDown={(event) => event.preventDefault()}
     >
       <AddBoxButton />
+      <AddImageButton />
       <EditTextButton />
 
       <span className="tool-sep" />
@@ -54,6 +82,7 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
         description={selected ? 'Text size' : 'Text size for the next box'}
         value={textStyle}
         options={STYLES}
+        disabled={image}
         onChange={(style) => deck.applyFormat({ style })}
         renderOption={(option) => (
           <span className="tool-style" data-style={option.value}>
@@ -66,6 +95,7 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
         description={selected ? 'Text colour' : 'Text colour for the next box'}
         value={textColor}
         options={COLORS}
+        disabled={image}
         onChange={(color) => deck.applyFormat({ color })}
         renderValue={(option) => <span className="swatch" data-color={option?.value} aria-hidden="true" />}
         renderOption={(option) => (
@@ -81,7 +111,25 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
         value={shown.look}
         options={LOOKS}
         onChange={(look) => deck.applyFormat({ look })}
+        disabled={image}
       />
+
+      <div className="tool-group" role="group" aria-label="Alignment">
+        {ALIGNS.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            className="tool-icon"
+            disabled={image}
+            aria-pressed={!image && align === option.value}
+            title={selected ? option.label : `${option.label}, for the next box`}
+            aria-label={option.label}
+            onClick={() => deck.applyFormat({ align: option.value })}
+          >
+            <Icon d={option.icon} />
+          </button>
+        ))}
+      </div>
 
       <span className="tool-sep" />
 
@@ -89,8 +137,8 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
         type="button"
         className="tool-icon"
         disabled={!selected}
-        title="Delete text box (Delete)"
-        aria-label="Delete text box"
+        title={image ? 'Delete image (Delete)' : 'Delete text box (Delete)'}
+        aria-label={image ? 'Delete image' : 'Delete text box'}
         onClick={() => selected && deck.removeBox(selected.id)}
       >
         <Icon d="M3 4.5h10 M6.3 4.5V2.8h3.4v1.7 M4.6 4.5l.6 8.7h5.6l.6-8.7" />
@@ -98,6 +146,7 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
 
       <span className="tool-sep" />
 
+      <ImageProblem />
       <SyncBadge />
 
       <button

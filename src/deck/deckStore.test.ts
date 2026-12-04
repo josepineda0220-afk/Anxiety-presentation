@@ -16,7 +16,7 @@ globalThis.localStorage = {
   },
 }
 
-const { STARTER_TEXT, placeNewBox, shownTextFormat, useDeck } = await import('./deckStore')
+const { STARTER_TEXT, imageBoxSize, placeNewBox, shownTextFormat, useDeck } = await import('./deckStore')
 const { blankDeck } = await import('../data/sections')
 const { getAllSlides, goToSection, goToSlide, stepSlide } = await import('./slides')
 const { useStage } = await import('../stage/focusStore')
@@ -159,6 +159,87 @@ describe('formatting', () => {
     deck().applyFormat({ style: 'heading', color: 'grey' })
     expect(only()).toMatchObject({ style: 'body', color: 'white' })
     expect(deck().format).toEqual({ style: 'heading', color: 'grey', look: 'clear' })
+  })
+})
+
+describe('alignment', () => {
+  it('lines up the selected box’s text, storing nothing for the left', () => {
+    deck().addBox()
+    deck().stopEditing()
+    deck().applyFormat({ align: 'center' })
+    expect(only().align).toBe('center')
+    expect(deck().format.align).toBe('center')
+    deck().applyFormat({ align: 'right' })
+    expect(only().align).toBe('right')
+    deck().applyFormat({ align: 'left' })
+    expect(only()).not.toHaveProperty('align')
+    expect(deck().format).not.toHaveProperty('align')
+  })
+
+  it('applies to the whole box while typing, leaving its sizes and colours alone', () => {
+    deck().addBox()
+    deck().typeText(only().id, 'Hello world', 11)
+    deck().setTextCursor(only().id, 0, 5)
+    deck().applyFormat({ align: 'right' })
+    expect(only()).toMatchObject({ align: 'right', text: 'Hello world' })
+    expect(only().sizes).toBeUndefined()
+    expect(deck().editingId).toBe(only().id)
+  })
+
+  it('sets up the next box when nothing is selected', () => {
+    deck().applyFormat({ align: 'center' })
+    deck().addBox()
+    expect(only().align).toBe('center')
+    deck().stopEditing()
+    deck().select(null)
+    deck().applyFormat({ align: 'left' })
+    deck().addBox()
+    expect(deck().boxes[1]).not.toHaveProperty('align')
+  })
+})
+
+describe('images', () => {
+  const PHOTO = { id: 'img-1', width: 1600, height: 900 }
+
+  it('puts an image on the current slide, selected and not being typed in, in its own shape', () => {
+    deck().addImage(PHOTO)
+    expect(only()).toMatchObject({ slide: '1-1', image: 'img-1', text: '', ...imageBoxSize(PHOTO) })
+    expect(only().width! / only().height!).toBeCloseTo(16 / 9, 2)
+    expect(deck().selectedId).toBe(only().id)
+    expect(deck().editingId).toBeNull()
+  })
+
+  it('fits a tall picture by its height and a wide one by its width', () => {
+    expect(imageBoxSize({ width: 500, height: 1000 })).toEqual({ width: 15, height: 30 })
+    expect(imageBoxSize({ width: 3000, height: 1000 })).toEqual({ width: 34, height: 11.33 })
+  })
+
+  it('goes where it was dropped, kept on screen', () => {
+    deck().addImage(PHOTO, { x: 0.4, y: 1.3 })
+    expect(only()).toMatchObject({ x: 0.4, y: 1 })
+  })
+
+  it('is never typed in, and the text formats leave it alone', () => {
+    deck().addImage(PHOTO)
+    const before = only()
+    deck().startEditing(before.id)
+    expect(deck().editingId).toBeNull()
+    expect(deck().selectedId).toBe(before.id)
+    deck().applyFormat({ style: 'title', color: 'black', look: 'frosted', align: 'center' })
+    expect(only()).toBe(before)
+  })
+
+  it('stays when editing elsewhere ends, though it has no text', () => {
+    deck().addImage(PHOTO)
+    deck().addBox()
+    deck().stopEditing()
+    expect(deck().boxes.map((b) => b.image)).toEqual(['img-1', undefined])
+  })
+
+  it('moves and resizes like any box', () => {
+    deck().addImage(PHOTO)
+    deck().updateBox(only().id, { x: 0.5, width: 20, height: 11.25 })
+    expect(only()).toMatchObject({ x: 0.5, width: 20, height: 11.25, image: 'img-1' })
   })
 })
 
