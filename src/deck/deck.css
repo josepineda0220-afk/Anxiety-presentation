@@ -103,6 +103,9 @@
   border: 0;
   border-radius: inherit;
   background: #000;
+  /* Presenting, the text layer lets presses through to the model; the player takes its own, so its
+     controls work. */
+  pointer-events: auto;
 }
 
 /* In input mode, over the player, so a press moves the box rather than playing the video. */

@@ -131,8 +131,7 @@ unlisted). Copy the link from the video's page or its **Share** button: `youtube
 Shorts (shown tall) and `vimeo.com` links all work, and a link with a start time (`?t=90`) starts there. While
 editing, the video waits under a cover so you can move and resize it. When the slide is presented, the video starts
 on its own with the site's controls (play, pause, sound, full screen) and stops when you move to another slide. If
-the browser blocks playing with sound, press play. After you click the player, the arrow keys and a presentation
-clicker still change slides. YouTube videos play from its privacy-enhanced domain, and Vimeo is asked not to track
+the browser blocks playing with sound, press play. Click the player to pause, scrub or change the volume; while the pointer is over it, the keyboard controls the video, and once it moves off, the arrow keys and a presentation clicker change slides again. YouTube videos play from its privacy-enhanced domain, and Vimeo is asked not to track
 viewers. Copies and exported `.deck` files keep the video, as a link.
 
 ### 3D model

@@ -109,15 +109,23 @@ function ShownVideo({ videoRef, editing }: { videoRef: string; editing: boolean 
   const frame = useRef<HTMLIFrameElement>(null)
 
   // A click in the player gives it the keyboard, and a presentation clicker's Page Down would then go
-  // to the video instead of the deck. Clicks still reach the player; the keys come back to the slides.
+  // to the video instead of the deck. Once the pointer leaves the video, the keys come back to the
+  // slides; while it is over the video, the player keeps them, so its controls work undisturbed.
   useEffect(() => {
-    const onBlur = () =>
-      window.setTimeout(() => {
-        if (document.activeElement === frame.current) frame.current?.blur()
-      }, 0)
-    window.addEventListener('blur', onBlur)
-    return () => window.removeEventListener('blur', onBlur)
-  }, [])
+    const element = frame.current
+    if (!element) return
+    // The page sees no pointer events while the pointer is over the player, so the first one it sees
+    // (a move with a mouse, a touch anywhere else on a touchscreen) means the pointer has left it.
+    const giveBack = () => {
+      if (document.activeElement === element) element.blur()
+    }
+    document.addEventListener('pointermove', giveBack)
+    document.addEventListener('pointerdown', giveBack)
+    return () => {
+      document.removeEventListener('pointermove', giveBack)
+      document.removeEventListener('pointerdown', giveBack)
+    }
+  }, [src])
 
   if (!src) return <div className="tb-image-wait">Video not available</div>
   const site = videoRef.startsWith('youtube:') ? 'YouTube' : 'Vimeo'

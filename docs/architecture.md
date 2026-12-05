@@ -94,8 +94,7 @@ pattern, so a box can't point a frame at any other site. A box has an image or a
 `dnt=1`), the only two video hosts the Content-Security-Policy's `frame-src` allows. The frame is sandboxed without
 top navigation, and sends the page's origin as its referrer, which YouTube requires. Presenting, it autoplays and
 shows the site's controls; the slide's boxes unmount when the slide changes, which stops it. In input mode it
-doesn't autoplay, and a cover over it takes the pointer so the box moves and resizes like an image. When a click
-moves focus into a player, the page takes it back, so keys and presentation clickers keep changing slides.
+doesn't autoplay, and a cover over it takes the pointer so the box moves and resizes like an image. The text layer passes presses through to the model when presenting, but the player takes its own, so its controls work. A click in the player gives it the keyboard; the next pointer move or press on the page takes it back, so keys and presentation clickers change slides again.
 
 A box's `align` (`center` or `right`; left when absent) lines up its text.
 
