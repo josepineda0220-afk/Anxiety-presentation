@@ -1,6 +1,7 @@
 import { flushSync } from 'react-dom'
 import { motion } from 'motion/react'
 import {
+  BRAIN_SIDES,
   DEFAULT_BRAIN_SIDE,
   slideLook,
   type BackdropTheme,
@@ -12,15 +13,20 @@ import { sameData } from '../../sync/schema'
 import { useDeck } from '../deckStore'
 import { goToSlide } from '../slides'
 import { noteToolbarPress } from '../TextBox'
-import { mirrorShift } from '../TextLayer'
+import { textShiftFor } from '../TextLayer'
 import { useModel } from '../../model/modelStore'
 import { Icon, rowMotion, useActiveSlide, type Option } from './parts'
 import { ToolMenu } from './ToolMenu'
 
-const BRAIN_SIDES: Option<BrainSide>[] = [
-  { value: 'left', label: 'Left' },
-  { value: 'right', label: 'Right' },
-]
+const SIDE_LABELS: Record<BrainSide, string> = { left: 'Left', center: 'Center', right: 'Right', none: 'None' }
+
+/** What each place does, said of the model by name: "brain" or "model". */
+const sideHint = (side: BrainSide, name: string) =>
+  side === 'none'
+    ? `No ${name} on this slide; the slide is all yours`
+    : side === 'center'
+      ? `The ${name} in the middle of the slide; the text stays where it is`
+      : `The ${name} on the ${side}; the text moves to the other side`
 
 const BACKDROPS: Option<BackdropTheme>[] = [
   { value: 'blue', label: 'Blue' },
@@ -71,21 +77,22 @@ export function SlideToolbar() {
   const lookMatchesSection =
     !activeSection || activeSection.slides.every((sl) => sameData(slideLook(activeSection, sl), look))
 
-  // The text moves across to the other side with the brain.
+  // Text in the way moves across to the other side, away from the brain.
   const setSide = (slideId: string, side: BrainSide) => {
     const current = sections.flatMap((sec) => sec.slides).find((sl) => sl.id === slideId)
     if ((current?.side ?? DEFAULT_BRAIN_SIDE) === side) return
-    deck.setSlideSide(slideId, side, mirrorShift(slideId))
+    deck.setSlideSide(slideId, side, textShiftFor(slideId, side))
   }
 
-  // A new slide keeps the brain's side, so its starter text, laid out for the left, moves across too.
+  // A new slide keeps the brain's place, so its starter text, laid out for the left, moves across if
+  // the brain is there.
   const addSlide = (sectionId: string) => {
     let added: ReturnType<typeof deck.addSlide> = null
     flushSync(() => {
       added = deck.addSlide(sectionId)
     })
     const slideAdded = added as ReturnType<typeof deck.addSlide>
-    if (slideAdded?.side === 'left') deck.setSlideSide(slideAdded.id, 'left', mirrorShift(slideAdded.id))
+    if (slideAdded?.side === 'left') deck.setSlideSide(slideAdded.id, 'left', textShiftFor(slideAdded.id, 'left'))
   }
 
   return (
@@ -140,12 +147,13 @@ export function SlideToolbar() {
           <span className="tool-sep" />
           <ModelButton />
           <ToolMenu
-            label="Side"
-            description={`Where the ${modelName} sits on this slide`}
+            label="Position"
+            description={`Where the ${modelName} sits on this slide, or none`}
             value={currentSlide.side ?? DEFAULT_BRAIN_SIDE}
-            options={BRAIN_SIDES.map((option) => ({
-              ...option,
-              hint: `Put the ${modelName} on the ${option.label.toLowerCase()}; the text moves to the other side`,
+            options={BRAIN_SIDES.map((side) => ({
+              value: side,
+              label: SIDE_LABELS[side],
+              hint: sideHint(side, modelName),
             }))}
             onChange={(side) => setSide(currentSlide.id, side)}
           />

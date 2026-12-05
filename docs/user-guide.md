@@ -65,10 +65,10 @@ The tools appear in three rows:
    beside the tabs.
 2. **This slide:** move between the section's slides, add (**+**) or remove (**−**) slides, open the
    **3D model** settings, and set the slide's look (see below).
-3. **Text:** add text boxes and images, edit and format text, and see the save status. The clock icon opens the
+3. **Text:** add text boxes, images and videos (**Media**), edit and format text, and see the save status. The clock icon opens the
    version history, and **Done** returns to presenting.
 
-Tools with several choices (**Side**, **Backdrop**, **Cursor**, **Dots**, **Size**, **Colour** and **Box**) show only
+Tools with several choices (**Position**, **Media**, **Backdrop**, **Cursor**, **Dots**, **Size**, **Colour** and **Box**) show only
 the current choice. Click or tap one to open a small menu of the others, and pick one; `Esc` or a click elsewhere
 closes it.
 
@@ -108,20 +108,32 @@ The tools adapt to the screen:
 **Clear** and **Frosted** set the look of the whole box, and the three alignment buttons line its text up on the
 left, in the centre or on the right. With no box selected, these choices are kept for the next box.
 
-### Images
+### Images and videos
 
-| Task            | Mouse                                                         | Touchscreen            |
-| --------------- | ------------------------------------------------------------- | ---------------------- |
-| Add an image    | **Image**, paste one (`⌘V`/`Ctrl+V`), or drop it on the slide | **Image**              |
-| Move an image   | Drag it                                                       | Drag it                |
-| Resize an image | Drag its corner handle                                        | Drag its corner handle |
-| Delete an image | `Delete`, or the bin icon                                     | The bin icon           |
+**Media** adds either an image from your device or a YouTube or Vimeo video.
 
-**Image** takes JPEG, PNG, WebP, GIF and SVG files, and HEIC photos where the browser can open them. Pictures are
+| Task         | Mouse                                                                                   | Touchscreen                        |
+| ------------ | --------------------------------------------------------------------------------------- | ---------------------------------- |
+| Add an image | **Media → Image from this device**, paste one (`⌘V`/`Ctrl+V`), or drop it on the slide  | **Media → Image from this device** |
+| Add a video  | **Media → YouTube or Vimeo video** and paste its link, or paste the link onto the slide | **Media → YouTube or Vimeo video** |
+| Move one     | Drag it                                                                                 | Drag it                            |
+| Resize one   | Drag its corner handle                                                                  | Drag its corner handle             |
+| Delete one   | `Delete`, or the bin icon                                                               | The bin icon                       |
+
+**Image from this device** takes JPEG, PNG, WebP, GIF and SVG files, and HEIC photos where the browser can open them. Pictures are
 made smaller before they are saved (up to 2048 pixels on the longest side, 900 KB at most), and the location and
 camera details a phone writes into a photo are left out. A GIF that is already small enough is kept as it is, so it
 still moves. An image keeps its shape when resized. Everyone who can open the deck sees its images, and copies and
 exported `.deck` files keep them.
+
+**Videos** play from YouTube or Vimeo; nothing is uploaded, so the video must be on one of those sites (public or
+unlisted). Copy the link from the video's page or its **Share** button: `youtube.com/watch`, `youtu.be`, YouTube
+Shorts (shown tall) and `vimeo.com` links all work, and a link with a start time (`?t=90`) starts there. While
+editing, the video waits under a cover so you can move and resize it. When the slide is presented, the video starts
+on its own with the site's controls (play, pause, sound, full screen) and stops when you move to another slide. If
+the browser blocks playing with sound, press play. After you click the player, the arrow keys and a presentation
+clicker still change slides. YouTube videos play from its privacy-enhanced domain, and Vimeo is asked not to track
+viewers. Copies and exported `.deck` files keep the video, as a link.
 
 ### 3D model
 
@@ -146,7 +158,9 @@ Slides remember their parts for each model, so switching models and back loses n
 
 Each slide has its own:
 
-- **Model** side (left or right). The slide's text moves to the opposite side.
+- **Position** of the model: **Left**, **Center**, **Right** or **None**. Moving it to the left or right moves the
+  slide's text to the other side if it's in the way. **Center** puts the model in the middle and leaves the text
+  where it is, and **None** hides the model on that slide, so the whole slide is free for text and media.
 - **Backdrop**: Blue, Lavender, Pink, Black, or Red & Green.
 - **Cursor** effect: **Move away** (dots part around the cursor), **Ripple**, or **Off**.
 - **Dots**: **Plain** or **Sparkle**.

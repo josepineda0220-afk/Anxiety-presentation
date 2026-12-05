@@ -16,8 +16,9 @@ The built-in model is a human brain. Support for importing any 3D model is plann
   Google account.
 - **Real-time collaboration.** Each section and text box saves independently, with revision checks, automatic
   merging, conflict resolution and a restorable version history.
+- **Media.** Images from your device, and YouTube or Vimeo videos that play on the slide when presenting.
 - **Export and import.** A deck downloads as a single `.deck` file that anyone can import as a new deck.
-- **Per-slide looks.** Each slide has its own backdrop, cursor effect and particle style, including a seasonal
+- **Per-slide looks.** Each slide has its own model position (left, center, right or none), backdrop, cursor effect and particle style, including a seasonal
   backdrop with falling and settling snow.
 
 ## Tech stack

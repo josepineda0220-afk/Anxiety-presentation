@@ -45,7 +45,7 @@ export function ModelPanel() {
   return (
     <motion.aside
       className="model-panel"
-      // On the text's side, opposite the model.
+      // On the text's side, opposite the model. With the model in the middle or not shown, on the left.
       data-side={side === 'left' ? 'right' : 'left'}
       role="dialog"
       aria-label={panel === 'onboarding' ? 'Name the model’s parts' : '3D model settings'}

@@ -7,6 +7,7 @@ import { goToSection, goToSlide, stepSlide } from '../deck/slides'
 import { SnowCover } from '../deck/SnowCover'
 import { TextLayer } from '../deck/TextLayer'
 import { usePointerActive } from '../deck/usePointerActive'
+import { VideoLinkPrompt } from '../deck/VideoLinkDialog'
 import { APP_NAME } from '../sync/config'
 import { useSession } from '../sync/session'
 import { useSyncStatus } from '../sync/syncStatus'
@@ -66,6 +67,7 @@ export function DeckScreen({ deckId, view }: { deckId: string; view: string | nu
       <OnlineNow />
       <DeckNotice />
       <AskGuestName />
+      <VideoLinkPrompt />
     </>
   )
 }

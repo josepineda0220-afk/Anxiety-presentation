@@ -21,9 +21,11 @@ interface ImageStore {
   /** Pictures being saved into the deck, and why the last one could not be. */
   adding: number
   problem: string | null
+  /** Whether the box for pasting a YouTube or Vimeo link is open. */
+  askingVideo: boolean
 }
 
-export const useImages = create<ImageStore>(() => ({ images: {}, adding: 0, problem: null }))
+export const useImages = create<ImageStore>(() => ({ images: {}, adding: 0, problem: null, askingVideo: false }))
 
 const keyOf = (deckId: string, imageId: string) => `${deckId}/${imageId}`
 

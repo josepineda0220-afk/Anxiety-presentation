@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import {
-  isImageBox,
+  isMediaBox,
   shownTextFormat,
   useDeck,
   type BoxLook,
@@ -11,7 +11,7 @@ import {
 import { noteToolbarPress } from '../TextBox'
 import {
   AddBoxButton,
-  AddImageButton,
+  AddMediaButton,
   DoneButton,
   EditTextButton,
   Icon,
@@ -46,7 +46,7 @@ const ALIGNS: (Option<TextAlign> & { icon: string })[] = [
   { value: 'right', label: 'Align right', icon: 'M2.5 4h11 M6.5 7h7 M2.5 10h11 M6.5 13h7' },
 ]
 
-/** The bottom row: text boxes and images, the text's size, colour, look and alignment, and the save state. */
+/** The bottom row: text boxes and media, the text's size, colour, look and alignment, and the save state. */
 export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
   const selected = useDeck((s) => s.boxes.find((box) => box.id === s.selectedId))
   const format = useDeck((s) => s.format)
@@ -56,8 +56,9 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
   // With a box selected the box controls show and change that box. Otherwise they set up the next one.
   const shown = selected ?? format
   const align = shown.align ?? 'left'
-  // An image has no text to format.
-  const image = isImageBox(selected)
+  // An image or a video has no text to format.
+  const image = isMediaBox(selected)
+  const what = selected?.video !== undefined ? 'video' : selected?.image !== undefined ? 'image' : 'text box'
 
   return (
     <motion.div
@@ -72,7 +73,7 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
       onMouseDown={(event) => event.preventDefault()}
     >
       <AddBoxButton />
-      <AddImageButton />
+      <AddMediaButton />
       <EditTextButton />
 
       <span className="tool-sep" />
@@ -137,8 +138,8 @@ export function TextToolbar({ onShowHistory }: { onShowHistory: () => void }) {
         type="button"
         className="tool-icon"
         disabled={!selected}
-        title={image ? 'Delete image (Delete)' : 'Delete text box (Delete)'}
-        aria-label={image ? 'Delete image' : 'Delete text box'}
+        title={`Delete ${what} (Delete)`}
+        aria-label={`Delete ${what}`}
         onClick={() => selected && deck.removeBox(selected.id)}
       >
         <Icon d="M3 4.5h10 M6.3 4.5V2.8h3.4v1.7 M4.6 4.5l.6 8.7h5.6l.6-8.7" />

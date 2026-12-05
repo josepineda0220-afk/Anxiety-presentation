@@ -88,10 +88,47 @@
 }
 
 /* An image box: the picture fills it, at the size the box was given. */
-.tb[data-kind='image'] {
+.tb[data-kind='image'],
+.tb[data-kind='video'] {
   padding: 0;
   max-width: none;
   border-radius: calc(var(--u) * 0.6);
+}
+
+/* A YouTube or Vimeo player, with its own controls while presenting. */
+.tb-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: inherit;
+  background: #000;
+}
+
+/* In input mode, over the player, so a press moves the box rather than playing the video. */
+.tb-video-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: calc(var(--u) * 0.6);
+  border-radius: inherit;
+  background: rgb(0 0 0 / 18%);
+  color: rgb(255 255 255 / 85%);
+  font:
+    500 calc(var(--u) * 0.8) / 1.2 'Inter Variable',
+    system-ui,
+    sans-serif;
+  text-decoration: none;
+  cursor: inherit;
+}
+
+.tb-video-cover span {
+  padding: 0.3em 0.6em;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 55%);
+  backdrop-filter: blur(6px);
 }
 
 .tb-image {

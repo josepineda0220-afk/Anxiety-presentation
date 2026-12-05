@@ -5,7 +5,7 @@
  *   decks/{deckId}                   the card: title, owner, who else has opened it, model
  *   decks/{deckId}/index/main        the index: section order, box ids, snapshot bookkeeping
  *   decks/{deckId}/sections/{id}     one section and its slides
- *   decks/{deckId}/boxes/{id}        one text box, or an image on a slide
+ *   decks/{deckId}/boxes/{id}        one text box, or an image or a YouTube or Vimeo video on a slide
  *   decks/{deckId}/images/{id}       an image's file, written once and never changed
  *   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
  *   decks/{deckId}/models/{modelId}  a model's parts: their names and glow colours
@@ -23,13 +23,17 @@
 import type { CameraPose, Focus } from '../brain/regions'
 import {
   BACKDROP_THEMES,
+  BRAIN_SIDES,
+  DEFAULT_BRAIN_SIDE,
   DEFAULT_CURSOR_EFFECT,
   DEFAULT_PARTICLE_STYLE,
   type BackdropTheme,
+  type BrainSide,
   type Section,
   type SlideSpec,
 } from '../data/sections'
 import type { TextBox } from '../deck/deckStore'
+import { VIDEO_PATTERN } from '../deck/videoLink'
 
 /**
  * 1 was the encrypted single-document envelope, and 2 the single shared deck with brain-only slide
@@ -345,7 +349,7 @@ function cleanSlide(slide: SlideSpec): SlideSpec {
     title: typeof slide.title === 'string' ? slide.title : '',
     focus: cleanFocus(slide.focus),
   }
-  if (slide.side === 'left') clean.side = 'left'
+  if (isStoredSide(slide.side)) clean.side = slide.side
   if ((BACKDROP_THEMES as readonly unknown[]).includes(slide.backdrop)) clean.backdrop = slide.backdrop
   if (CURSOR_EFFECTS.includes(slide.cursorEffect as string)) clean.cursorEffect = slide.cursorEffect
   if (PARTICLE_STYLES.includes(slide.particles as string)) clean.particles = slide.particles
@@ -378,7 +382,7 @@ interface StoredSlides {
   slidePaths: string[]
   /** Each slide's own camera view as "yaw,pitch[,distance]", or ''. Left out when no slide has one. */
   slideViews?: string[]
-  /** 'left' or '', for the brain's side. Left out when every slide has the brain on the right. */
+  /** 'left', 'center', 'none' or '' (the right), for where the model sits. Left out when every slide has it on the right. */
   slideSides?: string[]
   /** Each slide's own backdrop, or '' to use the section's. Left out when no slide has its own. */
   slideBackdrops?: string[]
@@ -387,6 +391,10 @@ interface StoredSlides {
   /** Each slide's own dot style, or ''. */
   slideParticles?: string[]
 }
+
+/** A place for the model other than the default, which is stored as ''. */
+const isStoredSide = (value: unknown): value is BrainSide =>
+  value !== DEFAULT_BRAIN_SIDE && (BRAIN_SIDES as readonly unknown[]).includes(value)
 
 /** The slide fields that are stored as an optional list of their own, with '' for "not set". */
 const OPTIONAL_SLIDE_LISTS = [
@@ -425,7 +433,7 @@ function slidesFromStored(raw: Record<string, unknown>): SlideSpec[] | null {
       title: String((slideTitles as unknown[])[i] ?? ''),
       focus: cleanFocus({ parts: split(slideParts, i), paths: split(slidePaths, i), pose: poseFromStored(views[i]) }),
     }
-    if (sides[i] === 'left') slide.side = 'left'
+    if (isStoredSide(sides[i])) slide.side = sides[i] as BrainSide
     if ((BACKDROP_THEMES as readonly unknown[]).includes(backdrops[i])) slide.backdrop = backdrops[i] as BackdropTheme
     if (CURSOR_EFFECTS.includes(cursors[i] as string)) slide.cursorEffect = cursors[i] as SlideSpec['cursorEffect']
     if (PARTICLE_STYLES.includes(particles[i] as string)) slide.particles = particles[i] as SlideSpec['particles']
@@ -453,11 +461,13 @@ export function boxToData(box: TextBox): BoxData {
   if (box.height !== undefined && box.height >= 1) data.height = Math.min(box.height, LIMITS.boxSize)
   if (box.align === 'center' || box.align === 'right') data.align = box.align
   if (box.image !== undefined) data.image = box.image
+  else if (box.video !== undefined) data.video = box.video
   return data
 }
 
-/** Whether a box has anything to keep: some text, or an image. */
-export const hasContent = (box: Pick<BoxData, 'text' | 'image'>) => box.image !== undefined || box.text.trim() !== ''
+/** Whether a box has anything to keep: some text, an image or a video. */
+export const hasContent = (box: Pick<BoxData, 'text' | 'image' | 'video'>) =>
+  box.image !== undefined || box.video !== undefined || box.text.trim() !== ''
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
@@ -503,6 +513,7 @@ export function boxFromDoc(raw: unknown): BoxData | null {
   if (Number.isFinite(raw.height)) box.height = raw.height as number
   if (raw.align === 'center' || raw.align === 'right') box.align = raw.align
   if (typeof raw.image === 'string' && ID_PATTERN.test(raw.image)) box.image = raw.image
+  else if (typeof raw.video === 'string' && VIDEO_PATTERN.test(raw.video)) box.video = raw.video
   return box
 }
 
@@ -561,6 +572,8 @@ export function partProblem(kind: PartKind, data: PartData | null): string | nul
     }
     if (!ID_PATTERN.test(box.slide)) return 'This text box is on a slide the deck does not know.'
     if (box.image !== undefined && !ID_PATTERN.test(box.image)) return 'This image is not one the deck knows.'
+    if (box.video !== undefined && (box.image !== undefined || !VIDEO_PATTERN.test(box.video)))
+      return 'This video isn’t a YouTube or Vimeo video the app can play.'
     return null
   }
   const section = data as SectionData

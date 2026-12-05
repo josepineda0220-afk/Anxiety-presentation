@@ -85,6 +85,37 @@ describe('stored documents', () => {
     expect(sameData(sectionToData(section), sectionToData(SAMPLE_SECTIONS[0]))).toBe(true)
   })
 
+  it('round-trips a video box, and refuses a video that is not a YouTube or Vimeo reference', () => {
+    const video = {
+      ...SAMPLE_BOXES[0],
+      id: 'vid',
+      text: '',
+      video: 'vimeo:76979871:a1b2c3d4e5@30',
+      width: 30,
+      height: 16.88,
+    }
+    const data = boxToData(video)
+    expect(boxFromDoc(data)).toEqual(data)
+    expect(deckToSnapshot(SAMPLE_SECTIONS, [video]).boxes).toEqual({ vid: data })
+    expect(boxFromDoc({ ...data, video: 'https://evil.example.com/x' })).not.toHaveProperty('video')
+    expect(partProblem('box', { ...data, video: 'https://evil.example.com/x' })).toMatch(/video/)
+    expect(partProblem('box', { ...data, image: 'img-1' })).toMatch(/video/)
+  })
+
+  it('saves the model in the middle, or none, for any slide', () => {
+    const plain = SAMPLE_SECTIONS[0]
+    const placed = {
+      ...plain,
+      slides: plain.slides.map((s, i) => ({ ...s, side: (['center', 'none', 'left', 'right'] as const)[i % 4] })),
+    }
+    const stored = storedContent('section', sectionToData(placed))
+    expect(stored.slideSides).toEqual(placed.slides.map((s) => (s.side === 'right' ? '' : s.side)))
+    expect(sectionFromDoc(stored)?.slides.map((s) => s.side ?? 'right')).toEqual(placed.slides.map((s) => s.side))
+    expect(sectionFromDoc({ ...stored, slideSides: placed.slides.map(() => 'top') })?.slides[0]).not.toHaveProperty(
+      'side',
+    )
+  })
+
   it('saves which side each slide puts the brain on, only when one is on the left', () => {
     const plain = SAMPLE_SECTIONS[0]
     expect(sectionToData({ ...plain, slides: plain.slides.map((s) => ({ ...s, side: 'right' as const })) })).toEqual(

@@ -243,6 +243,33 @@ describe('images', () => {
   })
 })
 
+describe('videos', () => {
+  const VIDEO = { ref: 'youtube:dQw4w9WgXcQ', aspect: 16 / 9 }
+
+  it('puts a video on the current slide, selected, in its own shape', () => {
+    deck().addVideo(VIDEO)
+    expect(only()).toMatchObject({ slide: '1-1', video: VIDEO.ref, text: '' })
+    expect(only()).not.toHaveProperty('image')
+    expect(only().width! / only().height!).toBeCloseTo(16 / 9, 2)
+    expect(deck().selectedId).toBe(only().id)
+    expect(deck().editingId).toBeNull()
+  })
+
+  it('makes a portrait video tall, like a picture', () => {
+    deck().addVideo({ ref: VIDEO.ref, aspect: 9 / 16 })
+    expect(only()).toMatchObject(imageBoxSize({ width: 9, height: 16 }))
+  })
+
+  it('is never typed in, and the text formats leave it alone', () => {
+    deck().addVideo(VIDEO)
+    const before = only()
+    deck().startEditing(before.id)
+    expect(deck().editingId).toBeNull()
+    deck().applyFormat({ style: 'title', color: 'black', look: 'frosted', align: 'center' })
+    expect(only()).toBe(before)
+  })
+})
+
 describe('formatting part of a box', () => {
   /** A box being typed in, with this text and the cursor here. */
   const typing = (text: string, start: number, end = start) => {
@@ -486,6 +513,22 @@ describe('presentation sections and backdrop themes', () => {
     // Back to the right leaves no trace, so the slide matches one that was never moved.
     deck().setSlideSide('1-1', 'right')
     expect(deck().sections[0].slides[0]).not.toHaveProperty('side')
+  })
+
+  it('puts the model in the middle or takes it away, per slide, and new slides keep that', () => {
+    deck().setSlide('1-1')
+    deck().setSlideSide('1-1', 'center')
+    expect(useStage.getState().side).toBe('center')
+    expect(deck().sections[0].slides[0].side).toBe('center')
+    expect(deck().addSlide()?.side).toBe('center')
+
+    deck().setSlide('1-1')
+    deck().setSlideSide('1-1', 'none')
+    expect(useStage.getState().side).toBe('none')
+    expect(deck().addSlide()?.side).toBe('none')
+
+    stepSlide(1)
+    expect(useStage.getState().side).toBe('right')
   })
 
   it('gives a new section the cursor effect of the one it was added from', () => {

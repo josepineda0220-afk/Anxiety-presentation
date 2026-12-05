@@ -21,8 +21,14 @@ export type ParticleStyle = 'plain' | 'sparkle'
 /** For sections saved before the option existed. */
 export const DEFAULT_PARTICLE_STYLE: ParticleStyle = 'plain'
 
-/** Which side of the screen the brain sits on. The text boxes take the other side. */
-export type BrainSide = 'left' | 'right'
+/**
+ * Where the model sits on a slide: on the left or the right, leaving the other side for text; in the
+ * middle; or not shown at all.
+ */
+export type BrainSide = 'left' | 'right' | 'center' | 'none'
+
+/** Every place the model can be, in the order the toolbar offers them. */
+export const BRAIN_SIDES: readonly BrainSide[] = ['left', 'center', 'right', 'none']
 
 /** For slides saved before the option existed: the brain on the right, text on the left. */
 export const DEFAULT_BRAIN_SIDE: BrainSide = 'right'

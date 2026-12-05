@@ -20,6 +20,11 @@ interface ToolMenuProps<T extends string> {
   /** How the chosen option shows on the button. Its label by default. */
   renderValue?: (option: Option<T> | undefined) => ReactNode
   disabled?: boolean
+  /**
+   * Makes it a menu of actions rather than a choice: the button shows this instead of the label and
+   * the chosen option, and no option is ever checked.
+   */
+  trigger?: ReactNode
 }
 
 /**
@@ -36,6 +41,7 @@ export function ToolMenu<T extends string>({
   renderOption = (option) => option.label,
   renderValue = (option) => option?.label ?? 'Mixed',
   disabled,
+  trigger,
 }: ToolMenuProps<T>) {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
@@ -120,10 +126,10 @@ export function ToolMenu<T extends string>({
       <button
         ref={button}
         type="button"
-        className="tool-menu-button"
+        className={trigger ? 'tool-add' : 'tool-menu-button'}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${description}: ${chosen?.label ?? 'mixed'}`}
+        aria-label={trigger ? description : `${description}: ${chosen?.label ?? 'mixed'}`}
         title={description}
         disabled={disabled}
         onClick={(event) => {
@@ -131,8 +137,12 @@ export function ToolMenu<T extends string>({
           setOpen((was) => !was)
         }}
       >
-        <span className="tool-label">{label}</span>
-        <span className="tool-menu-value">{renderValue(chosen)}</span>
+        {trigger ?? (
+          <>
+            <span className="tool-label">{label}</span>
+            <span className="tool-menu-value">{renderValue(chosen)}</span>
+          </>
+        )}
         <Icon d="M5 6.5l3 3 3-3" />
       </button>
       {open &&
@@ -153,8 +163,8 @@ export function ToolMenu<T extends string>({
               <button
                 key={option.value}
                 type="button"
-                role="menuitemradio"
-                aria-checked={option.value === value}
+                role={trigger ? 'menuitem' : 'menuitemradio'}
+                aria-checked={trigger ? undefined : option.value === value}
                 title={option.hint}
                 onClick={() => choose(option.value)}
               >

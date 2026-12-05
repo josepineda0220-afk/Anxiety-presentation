@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Poi
 import { flushSync } from 'react-dom'
 import { motion } from 'motion/react'
 import { createTapDetector } from '../stage/gestures'
-import { isImageBox, useDeck, type TextBox, type TextStyle } from './deckStore'
+import { isImageBox, isMediaBox, useDeck, type TextBox, type TextStyle } from './deckStore'
 import { drawBox, readSelection, readText, showsBox, writeSelection } from './editable'
 import { charFormats, formattedLines } from './format'
 import { retryImage, useDeckImage } from './images'
 import { dragImageSize, dragSize, fitSize, type ResizeHandle } from './resize'
+import { videoPageUrl, videoPlayerUrl } from './videoLink'
 import { layoutViewport, unitPx } from '../viewport'
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max))
@@ -98,6 +99,51 @@ function ShownImage({ imageId }: { imageId: string }) {
   )
 }
 
+/**
+ * A video box's player, from YouTube or Vimeo, filling the box. Presenting, it starts as its slide
+ * appears, with the site's own controls, and stops when the slide goes (the slide's boxes go with
+ * it). In input mode it waits, and a cover over it lets the box be moved and resized like an image.
+ */
+function ShownVideo({ videoRef, editing }: { videoRef: string; editing: boolean }) {
+  const src = videoPlayerUrl(videoRef, { autoplay: !editing })
+  const frame = useRef<HTMLIFrameElement>(null)
+
+  // A click in the player gives it the keyboard, and a presentation clicker's Page Down would then go
+  // to the video instead of the deck. Clicks still reach the player; the keys come back to the slides.
+  useEffect(() => {
+    const onBlur = () =>
+      window.setTimeout(() => {
+        if (document.activeElement === frame.current) frame.current?.blur()
+      }, 0)
+    window.addEventListener('blur', onBlur)
+    return () => window.removeEventListener('blur', onBlur)
+  }, [])
+
+  if (!src) return <div className="tb-image-wait">Video not available</div>
+  const site = videoRef.startsWith('youtube:') ? 'YouTube' : 'Vimeo'
+  return (
+    <>
+      <iframe
+        ref={frame}
+        className="tb-video"
+        src={src}
+        title={`${site} video`}
+        allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+        allowFullScreen
+        // YouTube refuses to play in a frame that doesn't say which site it is on.
+        referrerPolicy="strict-origin-when-cross-origin"
+        // Players are scripts from another site, kept away from this page and its sign-in.
+        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+      />
+      {editing && (
+        <div className="tb-video-cover" title={`${videoPageUrl(videoRef)}\nIt plays when you present this slide.`}>
+          <span>{site} video · plays when presenting</span>
+        </div>
+      )}
+    </>
+  )
+}
+
 /** Redraws the editable text if it differs from the box, leaving the caret where it was. */
 function syncEditable(element: HTMLElement, box: TextBox) {
   if (showsBox(element, box)) return
@@ -145,7 +191,9 @@ export function TextBoxView({ box }: { box: TextBox }) {
   const inputMode = useDeck((s) => s.inputMode)
   const selected = useDeck((s) => s.selectedId === box.id)
   const editing = useDeck((s) => s.editingId === box.id)
-  const image = isImageBox(box)
+  // An image or a video: no text, and resized in its own shape. `image` covers both from here on.
+  const image = isMediaBox(box)
+  const video = !isImageBox(box) && box.video !== undefined
 
   const boxRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLDivElement>(null)
@@ -287,7 +335,7 @@ export function TextBoxView({ box }: { box: TextBox }) {
       ref={boxRef}
       className="tb"
       data-box-id={box.id}
-      data-kind={image ? 'image' : undefined}
+      data-kind={video ? 'video' : image ? 'image' : undefined}
       data-style={image ? undefined : box.style}
       data-mixed={chars ? true : undefined}
       data-color={image ? undefined : tone}
@@ -318,7 +366,9 @@ export function TextBoxView({ box }: { box: TextBox }) {
       exit={{ opacity: 0 }}
       transition={{ duration: 0.5, ease: 'easeOut' }}
     >
-      {image ? (
+      {video ? (
+        <ShownVideo videoRef={box.video!} editing={inputMode} />
+      ) : image ? (
         <ShownImage imageId={box.image!} />
       ) : (
         <>
@@ -366,7 +416,11 @@ export function TextBoxView({ box }: { box: TextBox }) {
         </>
       )}
       {inputMode && selected && image && (
-        <div className="tb-handle" data-handle="both" title="Drag to make the image larger or smaller" />
+        <div
+          className="tb-handle"
+          data-handle="both"
+          title={`Drag to make the ${video ? 'video' : 'image'} larger or smaller`}
+        />
       )}
       {inputMode && selected && !image && (
         <>

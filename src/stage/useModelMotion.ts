@@ -62,6 +62,8 @@ export function useModelMotion(
     spinSpeed: 0,
     idleFor: 0,
     shift: 0.17,
+    /** 1 while the model is shown, easing to 0 on a slide that shows none. */
+    presence: 1,
     targetQuat: new Quaternion(),
     euler: new Euler(0, 0, 0, 'XYZ'),
     offset: new Vector3(),
@@ -134,10 +136,17 @@ export function useModelMotion(
 
     easing.damp(camera.position, 'z', framing.distance * (1 + m.explode * EXPLORE.pullBack), SETTLE.move, dt)
 
-    // Shift the whole picture to clear the text column, with no parallax.
+    // Shift the whole picture to clear the text column, with no parallax. In the middle, or on a
+    // slide with no model, it isn't shifted at all.
     const { shift, side } = useStage.getState()
-    easing.damp(m, 'shift', side === 'left' ? -shift : shift, SETTLE.move, dt)
+    easing.damp(m, 'shift', side === 'left' ? -shift : side === 'right' ? shift : 0, SETTLE.move, dt)
     camera.setViewOffset(size.width, size.height, -m.shift * size.width, 0, size.width, size.height)
+
+    // A slide with no model shrinks it away, and the next slide with one grows it back.
+    easing.damp(m, 'presence', side === 'none' ? 0 : 1, SETTLE.move, dt)
+    const scale = m.presence < 0.01 ? 0 : m.presence
+    pivot.current.scale.setScalar(Math.max(scale, 1e-4))
+    pivot.current.visible = scale > 0
 
     // Where the model is on screen, so a double tap on it can be told from one beside it.
     m.projected.set(0, 0, 0).project(camera)
@@ -145,7 +154,7 @@ export function useModelMotion(
     const onScreen = interaction.brainOnScreen
     onScreen.x = ((m.projected.x + 1) / 2) * size.width
     onScreen.y = ((1 - m.projected.y) / 2) * size.height
-    onScreen.radius = (wholeRadius / (camera.position.z * Math.tan(halfFov))) * (size.height / 2)
+    onScreen.radius = (wholeRadius / (camera.position.z * Math.tan(halfFov))) * (size.height / 2) * scale
 
     afterFrame(t, dt)
   })

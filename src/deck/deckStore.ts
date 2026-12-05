@@ -73,10 +73,19 @@ export interface TextBox extends TextFormat {
    * is empty. Its size and colour are kept only because every box has them.
    */
   image?: string
+  /**
+   * Set, the box plays this YouTube or Vimeo video instead of showing text, like an image (see
+   * videoLink.ts for what it holds). A box has an image or a video, never both.
+   */
+  video?: string
 }
 
 /** Whether a box is an image rather than text. */
 export const isImageBox = (box: Pick<TextBox, 'image'> | undefined) => box?.image !== undefined
+
+/** Whether a box is an image or a video: media, with no text to type or format. */
+export const isMediaBox = (box: Pick<TextBox, 'image' | 'video'> | undefined) =>
+  box?.image !== undefined || box?.video !== undefined
 
 /** What a new box says before anything is typed. It starts selected, so typing replaces it. */
 export const STARTER_TEXT: Record<TextStyle, string> = {
@@ -120,6 +129,8 @@ interface DeckState {
    * fractions of the screen; left out, it goes where a new box would.
    */
   addImage: (image: NewImage, at?: { x: number; y: number }) => void
+  /** Adds a YouTube or Vimeo video to the current slide, in its own shape, and selects it. */
+  addVideo: (video: { ref: string; aspect: number }) => void
   updateBox: (id: string, patch: Partial<Omit<TextBox, 'id' | 'slide'>>) => void
   removeBox: (id: string) => void
   select: (id: string | null) => void
@@ -431,6 +442,24 @@ export const useDeck = create<DeckState>()(
           return { boxes: [...boxes, box], selectedId: box.id, editingId: null, textCursor: null }
         }),
 
+      addVideo: (video) =>
+        set((s) => {
+          if (!s.slide) return {}
+          const boxes = finishEditing(s).boxes ?? s.boxes
+          const box: TextBox = {
+            id: newId(),
+            slide: s.slide,
+            text: '',
+            style: 'body',
+            color: 'white',
+            look: 'clear',
+            ...placeNewBox(boxes.filter((b) => b.slide === s.slide).length),
+            ...imageBoxSize({ width: video.aspect * 1000, height: 1000 }),
+            video: video.ref,
+          }
+          return { boxes: [...boxes, box], selectedId: box.id, editingId: null, textCursor: null }
+        }),
+
       updateBox: (id, patch) => set((s) => ({ boxes: s.boxes.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
 
       removeBox: (id) =>
@@ -445,8 +474,8 @@ export const useDeck = create<DeckState>()(
       startEditing: (id) =>
         set((s) => {
           if (s.editingId === id) return {}
-          // An image has no text to type in; it is only selected.
-          if (isImageBox(s.boxes.find((b) => b.id === id))) return { ...finishEditing(s), selectedId: id }
+          // An image or a video has no text to type in; it is only selected.
+          if (isMediaBox(s.boxes.find((b) => b.id === id))) return { ...finishEditing(s), selectedId: id }
           return { ...finishEditing(s), selectedId: id, editingId: id, textCursor: null }
         }),
 
@@ -473,8 +502,8 @@ export const useDeck = create<DeckState>()(
         set((s) => {
           const selected = s.boxes.find((b) => b.id === s.selectedId)
           if (!selected) return { format: { ...s.format, ...patch } }
-          // An image has no text to format.
-          if (isImageBox(selected)) return {}
+          // An image or a video has no text to format.
+          if (isMediaBox(selected)) return {}
           // The look and the alignment belong to the whole box; the size and colour to its text.
           const { look, align, ...pick } = patch
           let box: TextBox = look ? { ...selected, look } : selected
@@ -597,7 +626,7 @@ export const useDeck = create<DeckState>()(
             slides: sec.slides.map((sl) => {
               if (sl.id !== slideId) return sl
               const { side: _old, ...rest } = sl
-              return side === 'left' ? { ...rest, side } : rest
+              return side === DEFAULT_BRAIN_SIDE ? rest : { ...rest, side }
             }),
           }))
           if (s.slide === slideId) useStage.getState().setSide(side)
@@ -726,7 +755,7 @@ export const useDeck = create<DeckState>()(
           id: slideId,
           title: `${targetSec.title} (${slideNumber})`,
           focus: IDLE_FOCUS,
-          ...(fromSlide?.side === 'left' && { side: 'left' as const }),
+          ...(fromSlide?.side && fromSlide.side !== DEFAULT_BRAIN_SIDE && { side: fromSlide.side }),
           ...(fromSlide?.backdrop && { backdrop: fromSlide.backdrop }),
           ...(fromSlide?.cursorEffect && { cursorEffect: fromSlide.cursorEffect }),
           ...(fromSlide?.particles && { particles: fromSlide.particles }),

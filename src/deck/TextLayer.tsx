@@ -5,7 +5,8 @@ import { useStage } from '../stage/focusStore'
 import { useDeck } from './deckStore'
 import { addPictures, hasPictures } from './images'
 import { finishEditing, TextBoxView } from './TextBox'
-import { DEFAULT_BRAIN_SIDE } from '../data/sections'
+import { parseVideoLink } from './videoLink'
+import { DEFAULT_BRAIN_SIDE, type BrainSide } from '../data/sections'
 import { BrainSideContext } from './textSide'
 import { layoutViewport } from '../viewport'
 import './deck.css'
@@ -31,17 +32,28 @@ function useShownSide() {
   return shown
 }
 
-/** In input mode, a picture pasted anywhere goes on the current slide. */
+/**
+ * In input mode, a picture pasted anywhere goes on the current slide, and so does a YouTube or Vimeo
+ * link pasted anywhere but into text.
+ */
 function usePastePictures(inputMode: boolean) {
   useEffect(() => {
     if (!inputMode) return
     const onPaste = (event: ClipboardEvent) => {
-      const files = Array.from(event.clipboardData?.files ?? [])
-      if (!hasPictures(files)) return
-      // Into a form field, a paste is that field's. Into a text box, text that also came with a
-      // picture of itself (as a word processor copies it) is pasted as text.
+      // Into a form field, a paste is that field's.
       const target = event.target as HTMLElement | null
       if (target && ['INPUT', 'TEXTAREA'].includes(target.tagName)) return
+      const files = Array.from(event.clipboardData?.files ?? [])
+      if (!hasPictures(files)) {
+        // A link pasted while typing is text.
+        const video = target?.isContentEditable ? null : parseVideoLink(event.clipboardData?.getData('text') ?? '')
+        if (!video) return
+        event.preventDefault()
+        useDeck.getState().addVideo(video)
+        return
+      }
+      // Into a text box, text that also came with a picture of itself (as a word processor copies
+      // it) is pasted as text.
       if (target?.isContentEditable && event.clipboardData?.types.includes('text/plain')) return
       event.preventDefault()
       void addPictures(files)
@@ -51,7 +63,7 @@ function usePastePictures(inputMode: boolean) {
   }, [inputMode])
 }
 
-/** The text boxes and images over the stage. Each slide has its own, and they crossfade with the brain. */
+/** The text boxes, images and videos over the stage. Each slide has its own, and they crossfade with the brain. */
 export function TextLayer() {
   const slide = useDeck((s) => s.slide)
   const inputMode = useDeck((s) => s.inputMode)
@@ -103,10 +115,12 @@ function SlideText({ slide }: { slide: string }) {
 
   // Arriving while the brain is still on the other side, this slide's text waits off toward the
   // brain's new side, then follows it in. Leaving, it moves off the same way, ahead of the brain.
-  // Text never crosses the brain. A slide that is already showing just stays put.
+  // Text never crosses the brain. A slide that is already showing just stays put, and text only
+  // glides between left and right: to or from the middle, or no model, it just fades.
   const [arrived, setArrived] = useState(side === shownSide)
   if (side === shownSide && !arrived) setArrived(true)
-  const travelling = (!present || !arrived) && side !== shownSide
+  const sideways = isBeside(side) && isBeside(shownSide)
+  const travelling = sideways && (!present || !arrived) && side !== shownSide
   const offset = travelling ? (shownSide === 'left' ? -GLIDE : GLIDE) : 0
 
   // Each box fades itself. Fading this wrapper instead would cut frosted glass off from the stage
@@ -123,19 +137,16 @@ function SlideText({ slide }: { slide: string }) {
   )
 }
 
-/**
- * How far, in screen widths, to move a slide's text so it sits mirrored on the other side of the
- * screen: the group's left margin becomes its right margin. The boxes move together, so their
- * layout and reading order stay as they are.
- */
-export function mirrorShift(slideId: string): number {
+const isBeside = (side: BrainSide) => side === 'left' || side === 'right'
+
+/** The left and right edges, in pixels, of all of a slide's boxes on screen, or null if it has none. */
+function textBounds(slideId: string): { left: number; right: number } | null {
   const ids = new Set(
     useDeck
       .getState()
       .boxes.filter((box) => box.slide === slideId)
       .map((box) => box.id),
   )
-  const { width } = layoutViewport()
   let left = Infinity
   let right = -Infinity
   for (const element of document.querySelectorAll<HTMLElement>('.tb[data-box-id]')) {
@@ -143,5 +154,27 @@ export function mirrorShift(slideId: string): number {
     left = Math.min(left, element.offsetLeft)
     right = Math.max(right, element.offsetLeft + element.offsetWidth)
   }
-  return left === Infinity ? 0 : (width - right - left) / width
+  return left === Infinity ? null : { left, right }
+}
+
+/**
+ * How far, in screen widths, to move a slide's text so it sits mirrored on the other side of the
+ * screen: the group's left margin becomes its right margin. The boxes move together, so their
+ * layout and reading order stay as they are.
+ */
+export function mirrorShift(slideId: string): number {
+  const bounds = textBounds(slideId)
+  return bounds ? (layoutViewport().width - bounds.right - bounds.left) / layoutViewport().width : 0
+}
+
+/**
+ * How far to move a slide's text when its model moves to `side`: across to the other half if the
+ * text is on the half the model is taking, and not at all otherwise (or for a model in the middle,
+ * or none).
+ */
+export function textShiftFor(slideId: string, side: BrainSide): number {
+  const bounds = isBeside(side) ? textBounds(slideId) : null
+  if (!bounds) return 0
+  const middle = (bounds.left + bounds.right) / 2 / layoutViewport().width
+  return (side === 'left' ? middle < 0.5 : middle > 0.5) ? mirrorShift(slideId) : 0
 }

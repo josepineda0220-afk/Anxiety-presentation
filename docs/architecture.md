@@ -35,15 +35,15 @@ stays on one line and swipes sideways, or `wrap`. Desktop styles never depend on
 
 ## Modules
 
-| Module       | Responsibility                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/app/`   | Routing (`/` is the home screen, `/d/{deckId}` a deck; old `/join#…` guest links open their deck), the home screen (its rocket scene and deck menus in `src/app/home/`), the deck screen and its bar, the share, title and guest-name dialogs, and Google sign-in.                                                                                                                        |
-| `src/stage/` | React Three Fiber scene. `BrainModel` draws the brain and `UploadedModel` an imported model, both moved by `useModelMotion` (framing, idle turn, turning by hand, pulling apart, side shift); `Backdrop` draws the backdrop and particle field; `materials` implements the glass shell and the glow; `useStageGestures` and `gestures` handle turning, pinching, swiping and double taps. |
-| `src/brain/` | The built-in brain model: its parts and paths, with names matching nodes in `brain.glb`, and `planFocus`, the camera framing for any combination of a model's parts.                                                                                                                                                                                                                      |
-| `src/model/` | What any model offers slides (`catalog`), the open deck's model and its file (`modelStore`), and reading an imported glTF file and its parts (`gltfParts`).                                                                                                                                                                                                                               |
-| `src/data/`  | Slide look settings and `blankDeck`, the starting content of a new deck.                                                                                                                                                                                                                                                                                                                  |
-| `src/deck/`  | The open deck's store (`deckStore`, Zustand), text formatting (`format`, `editable`), text boxes and their layer, the toolbar, keyboard shortcuts and the snow overlay.                                                                                                                                                                                                                   |
-| `src/sync/`  | Sign-in and the open deck (`cloudSync`, `session`), the deck library (`library`), the storage schema, the transport-agnostic sync engine, three-way merge, the Firestore transport, deck files and save status.                                                                                                                                                                           |
+| Module       | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/app/`   | Routing (`/` is the home screen, `/d/{deckId}` a deck; old `/join#…` guest links open their deck), the home screen (its rocket scene and deck menus in `src/app/home/`), the deck screen and its bar, the share, title and guest-name dialogs, and Google sign-in.                                                                                                                                                                                     |
+| `src/stage/` | React Three Fiber scene. `BrainModel` draws the brain and `UploadedModel` an imported model, both moved by `useModelMotion` (framing, idle turn, turning by hand, pulling apart, its position on the slide: left, center, right, or shrunk away for none); `Backdrop` draws the backdrop and particle field; `materials` implements the glass shell and the glow; `useStageGestures` and `gestures` handle turning, pinching, swiping and double taps. |
+| `src/brain/` | The built-in brain model: its parts and paths, with names matching nodes in `brain.glb`, and `planFocus`, the camera framing for any combination of a model's parts.                                                                                                                                                                                                                                                                                   |
+| `src/model/` | What any model offers slides (`catalog`), the open deck's model and its file (`modelStore`), and reading an imported glTF file and its parts (`gltfParts`).                                                                                                                                                                                                                                                                                            |
+| `src/data/`  | Slide look settings and `blankDeck`, the starting content of a new deck.                                                                                                                                                                                                                                                                                                                                                                               |
+| `src/deck/`  | The open deck's store (`deckStore`, Zustand), text formatting (`format`, `editable`), text boxes and their layer, the toolbar, keyboard shortcuts and the snow overlay.                                                                                                                                                                                                                                                                                |
+| `src/sync/`  | Sign-in and the open deck (`cloudSync`, `session`), the deck library (`library`), the storage schema, the transport-agnostic sync engine, three-way merge, the Firestore transport, deck files and save status.                                                                                                                                                                                                                                        |
 
 `main.tsx` mounts the stage and either the home screen or the deck screen. Firebase and the sync code load in
 separate chunks after the first paint, and only when the `VITE_FIREBASE_*` variables are set.
@@ -57,7 +57,7 @@ Decks are stored as plain data in Cloud Firestore. HTTPS protects them in transi
 | `decks/{deckId}`                        | Card: title, owner (uid and email), who has opened it, model, trash flag, times         |
 | `decks/{deckId}/index/main`             | Index: section order, text box ids, snapshot bookkeeping                                |
 | `decks/{deckId}/sections/{id}`          | One section and its slides                                                              |
-| `decks/{deckId}/boxes/{id}`             | One text box, or an image on a slide                                                    |
+| `decks/{deckId}/boxes/{id}`             | One text box, or an image or a YouTube or Vimeo video on a slide                        |
 | `decks/{deckId}/images/{id}`            | An image's file (JPEG, PNG, WebP or GIF, up to 900 KB), its type and size; written once |
 | `decks/{deckId}/versions/{seq}`         | Append-only snapshots of the whole deck                                                 |
 | `decks/{deckId}/models/{id}`            | A model's parts: ids, names in the file, the names and glow colours people gave them    |
@@ -81,6 +81,21 @@ written once and never changed or removed, so an old version restored later stil
 small enough for the document; this also drops a photo's location and camera metadata. Only a GIF that already
 fits is kept as it is. `src/deck/images.ts` downloads each image once per page and shows it from a `blob:` URL.
 Copying, exporting and importing a deck bring its images along (`images.json` and `images/{id}` in a `.deck` file).
+
+### Videos
+
+A video on a slide is a box with a `video` field and empty text, handled like an image box. Nothing is uploaded:
+the field holds a reference to a YouTube or Vimeo video, never a web address (`youtube:<id>` or
+`vimeo:<id>[:<hash>]`, with `@<seconds>` for a start time). `src/deck/videoLink.ts` turns a pasted link into a
+reference and a reference into the player's address, and `firestore.rules` checks every reference against the same
+pattern, so a box can't point a frame at any other site. A box has an image or a video, never both.
+
+`TextBox.tsx` shows the player in an `<iframe>` from `www.youtube-nocookie.com` or `player.vimeo.com` (with
+`dnt=1`), the only two video hosts the Content-Security-Policy's `frame-src` allows. The frame is sandboxed without
+top navigation, and sends the page's origin as its referrer, which YouTube requires. Presenting, it autoplays and
+shows the site's controls; the slide's boxes unmount when the slide changes, which stops it. In input mode it
+doesn't autoplay, and a cover over it takes the pointer so the box moves and resizes like an image. When a click
+moves focus into a player, the page takes it back, so keys and presentation clickers keep changing slides.
 
 A box's `align` (`center` or `right`; left when absent) lines up its text.
 

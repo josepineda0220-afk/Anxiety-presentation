@@ -2,7 +2,7 @@ import { motion } from 'motion/react'
 import { stepSlide } from '../slides'
 import {
   AddBoxButton,
-  AddImageButton,
+  AddMediaButton,
   DoneButton,
   EditTextButton,
   Icon,
@@ -54,7 +54,7 @@ export function CompactToolbar({ onExpand }: { onExpand: () => void }) {
       )}
       <span className="tool-sep" />
       <AddBoxButton />
-      <AddImageButton />
+      <AddMediaButton />
       <EditTextButton />
       <span className="tool-sep" />
       <ImageProblem />

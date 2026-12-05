@@ -1,9 +1,10 @@
 import { useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { useSyncLabel, useSyncStatus, type SyncStatus } from '../../sync/syncStatus'
-import { isImageBox, useDeck } from '../deckStore'
+import { isMediaBox, useDeck } from '../deckStore'
 import { addPictures, useImages } from '../images'
 import { beginEditing, finishEditing } from '../TextBox'
+import { ToolMenu } from './ToolMenu'
 
 /** Pieces shared by the toolbar rows. */
 
@@ -51,22 +52,47 @@ export function AddBoxButton() {
   )
 }
 
-/** Puts pictures from this device on the current slide. Pasting or dropping a picture does too. */
-export function AddImageButton() {
+type MediaKind = 'image' | 'video'
+
+const MEDIA: (Option<MediaKind> & { hint: string })[] = [
+  {
+    value: 'image',
+    label: 'Image from this device',
+    hint: 'A picture from this device. You can also paste one, or drop it on the slide.',
+  },
+  {
+    value: 'video',
+    label: 'YouTube or Vimeo video',
+    hint: 'Paste a YouTube or Vimeo link. The video plays from there when you present the slide.',
+  },
+]
+
+/**
+ * Puts media on the current slide: pictures from this device (pasting or dropping a picture does
+ * too), or a YouTube or Vimeo video by its link (pasting the link on the slide does too).
+ */
+export function AddMediaButton() {
   const picker = useRef<HTMLInputElement>(null)
   const adding = useImages((s) => s.adding)
   return (
     <>
-      <button
-        type="button"
-        className="tool-add"
-        title="Add a picture to this slide. You can also paste one, or drop it on the slide."
+      <ToolMenu
+        label="Media"
+        description="Add an image or a video to this slide"
+        value={undefined}
+        options={MEDIA}
         disabled={adding > 0}
-        onClick={() => picker.current?.click()}
-      >
-        <Icon d="M2.5 3.5h11v9h-11z M2.5 10.5l3.2-3.2 2.6 2.6 1.7-1.7 3.5 3.5 M10.4 6.1h.01" />
-        {adding > 0 ? 'Adding…' : 'Image'}
-      </button>
+        trigger={
+          <>
+            <Icon d="M2.5 3.5h11v9h-11z M2.5 10.5l3.2-3.2 2.6 2.6 1.7-1.7 3.5 3.5 M10.4 6.1h.01" />
+            {adding > 0 ? 'Adding…' : 'Media'}
+          </>
+        }
+        onChange={(kind) => {
+          if (kind === 'image') picker.current?.click()
+          else useImages.setState({ askingVideo: true })
+        }}
+      />
       <input
         ref={picker}
         type="file"
@@ -103,10 +129,10 @@ export function ImageProblem() {
 /** Starts typing in the selected box, or finishes typing. */
 export function EditTextButton() {
   const editingId = useDeck((s) => s.editingId)
-  // An image has no text to edit.
+  // An image or a video has no text to edit.
   const selectedId = useDeck((s) => {
     const box = s.boxes.find((b) => b.id === s.selectedId)
-    return box && !isImageBox(box) ? box.id : null
+    return box && !isMediaBox(box) ? box.id : null
   })
   if (editingId) {
     return (

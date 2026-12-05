@@ -667,6 +667,20 @@ describe('document shape', () => {
     )
   })
 
+  it('accepts the model on the left, in the middle or not shown on any slide, and nowhere else', async () => {
+    const four = slidesOf(4)
+    const placed = { ...four, slideSides: ['left', 'center', 'none', ''] }
+    await assertSucceeds(setDoc(doc(owner(), `${DECK}/sections/sec-1`), sectionDoc(1, placed)))
+    for (const [i, side] of ['right', 'top', 'centre', 'left;center'].entries()) {
+      await assertFails(
+        setDoc(
+          doc(owner(), `${DECK}/sections/sec-bad-${i}`),
+          sectionDoc(1, { ...four, slideSides: [side, '', '', ''] }),
+        ),
+      )
+    }
+  })
+
   it('refuses a section with the nested slides field the app keeps in memory', async () => {
     await assertFails(
       setDoc(doc(owner(), `${DECK}/sections/sec-1`), sectionDoc(1, { slides: sampleSectionData.slides })),
@@ -1236,5 +1250,32 @@ describe('images', () => {
     for (const align of ['left', 'justify', 1]) {
       await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-${String(align)}`), boxDoc(1, { align })))
     }
+  })
+
+  it('lets a box play a YouTube or Vimeo video, by reference and never by web address', async () => {
+    await seedCard()
+    const video = (ref: unknown) => ({ text: '', video: ref, width: 34, height: 19.13 })
+    for (const [i, ref] of [
+      'youtube:dQw4w9WgXcQ',
+      'youtube:dQw4w9WgXcQ@90',
+      'vimeo:76979871',
+      'vimeo:76979871:a1b2c3d4e5@30',
+    ].entries()) {
+      await assertSucceeds(setDoc(doc(guest(), `${DECK}/boxes/vid-${i}`), boxDoc(1, video(ref), GUEST)))
+    }
+    for (const [i, ref] of [
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      'youtube:short',
+      'youtube:dQw4w9WgXcQ"><script>',
+      'vimeo:abc',
+      'vimeo:1:ABCDEF',
+      'dailymotion:x7tgad0',
+      7,
+    ].entries()) {
+      await assertFails(setDoc(doc(owner(), `${DECK}/boxes/bad-vid-${i}`), boxDoc(1, video(ref))))
+    }
+    await assertFails(
+      setDoc(doc(owner(), `${DECK}/boxes/both`), boxDoc(1, { ...video('youtube:dQw4w9WgXcQ'), image: 'img-1' })),
+    )
   })
 })
