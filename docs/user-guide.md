@@ -6,7 +6,7 @@ model.
 ## Your decks
 
 Sign in with Google on the home screen. **My decks** lists the decks you own, newest first, and **Shared with me**
-lists decks other people invited you to edit.
+lists decks other people sent you links to, once you have opened them.
 
 | Task            | How                                                                                                                                                                  |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -23,32 +23,22 @@ always makes a new one, so a file can be imported by anyone, any number of times
 
 ## Sharing
 
-The owner shares a deck from **Share** (in the deck's **⋯** menu on the home screen, or top right in the deck):
+**Anyone with a deck's link can edit it**, with a Google account or without one. Anyone editing a deck, guests
+included, can send the link: **Share** (top right in the deck, or in the deck's **⋯** menu on the home screen) shows
+it with a **Copy link** button, and the deck's address in the browser works the same way.
 
-- **Group: people who can edit.** Add a Google email address. That person signs in with it, finds the deck under
-  **Shared with me**, and edits it with you live. Editors can rename the deck but cannot change who it is shared
-  with. **Remove** takes their access away.
-- **Anyone with the link: View only.** Anyone who has the link can watch the deck without signing in. They cannot
-  edit it or see its version history.
-- **Anyone with the link: View and make a copy.** As above, and the viewer gets a **Make a copy** button, which
-  saves their own editable copy (they sign in for that).
-- **Guests without a Google account.** Choose **Make a guest link**. You get a link and a password, and the
-  password is shown only this once, so save it. Send the link and the password **separately** (for example, the
-  link by email and the password by text) to everyone you want as a guest. Each guest opens the link, enters their
-  name and the password, and edits the deck with you; they can export it, but can't share it, make decks or make copies. The same link and password
-  work for every guest and on every device they use. **Copy link** copies the link again later. **Reset link and
-  password** makes new ones and stops the old ones working (use it if the password was lost or shared too
-  widely); **Turn off** stops anyone new joining. Guests who already joined keep their access until you
-  **Remove** them, which you do once per device. A removed guest can join again while they have the link and
-  password, so to keep someone out, remove them and reset the link.
-- **Off.** Only the owner, editors and guests can open the deck.
+- **Only send the link to people you want editing the deck.** There is no password and no view-only link, and a
+  link can't be taken back: anyone it is forwarded to can edit too.
+- **With a Google account**, the person edits as themselves, and the deck appears under **Shared with me** on their
+  home screen.
+- **Without one**, they open the link and type their name, which is what others see while they edit. They don't
+  need an account. The deck then appears on their home screen on that device; on another device, they open the
+  link again. They can export the deck, but can't make decks or copies. **Use Google instead** signs in with Google.
+- **Share** also lists who has opened the deck: the owner, Google accounts by email, and how many guest devices.
+- **Moving a deck to the Trash** closes it to everyone but its owner. **Restore** opens the link again.
+- **Leave** (in the account menu) signs a guest out on that device; opening a link again makes them a new guest.
 
-**Copy link** copies the deck's address. Decks in the Trash cannot be opened from their link.
-
-**Joining as a guest.** Open the guest link, enter your name and the password you were sent (capitals, spaces and
-dashes don't matter). The deck then appears on your home screen on that device. To use another phone or computer,
-open the same link there and enter your name and the password again. **Leave** (in the account menu), or clearing
-the site's data, ends access on that device; you can join again with the link and password.
+Old guest links, from when guests needed a password, still open their deck, now without a password.
 
 ## Presenting
 
@@ -66,8 +56,7 @@ Presentation clickers that send `Page Up` and `Page Down` work without setup. A 
 
 ### Input mode
 
-Owners and editors select **Input mode** (bottom right, shown when the pointer moves) or press `I`. Viewers do not
-see it. Signing in lasts until you sign out from your name at the top right of the home screen.
+Everyone who opened the deck's link selects **Input mode** (bottom right, shown when the pointer moves) or press `I`. Signing in lasts until you sign out from your name at the top right of the home screen.
 
 The tools appear in three rows:
 
@@ -171,8 +160,7 @@ box is being edited, and clears when the backdrop changes.
 
 ## Collaborating
 
-- **Changes are live.** Everyone viewing or editing the deck, including link viewers, sees changes as they are
-  saved.
+- **Changes are live.** Everyone with the deck open sees changes as they are saved.
 - **Who's online.** While editing, the other people who have the deck open (the owner, editors and guests) appear on
   the right edge as circles with their initials, on a wheel like a phone's time picker. The one in the middle is
   highlighted and the others fade the further they are from it; scroll the wheel to see everyone, and point at a
@@ -199,7 +187,7 @@ box is being edited, and clears when the backdrop changes.
 - **The box being typed in is never changed underneath its editor.** Remote edits to it wait until typing finishes.
 - **Version history.** While the deck is being edited, a snapshot is saved about every five minutes, and the newest
   20 are listed. **Restore** brings a snapshot back for everyone; the restore is itself saved as a new change, so
-  history is never lost. Owners and editors can see the history; link viewers cannot.
+  history is never lost. Everyone editing the deck can see the history.
 
 ## Exploring the model
 

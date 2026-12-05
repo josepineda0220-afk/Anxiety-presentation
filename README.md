@@ -12,8 +12,8 @@ The built-in model is a human brain. Support for importing any 3D model is plann
 - **Guided 3D model.** Each slide frames and highlights the parts it covers. Viewers can turn the model and pull it
   apart by hand.
 - **My decks.** Google sign-in, any number of decks per person, a Trash with restore, and duplicating decks.
-- **Sharing.** Invite a group to edit by email, give anyone a view-only link, or let link holders make their own
-  copy.
+- **Sharing.** Anyone editing a deck can send its link, and whoever opens it can edit too, with or without a
+  Google account.
 - **Real-time collaboration.** Each section and text box saves independently, with revision checks, automatic
   merging, conflict resolution and a restorable version history.
 - **Export and import.** A deck downloads as a single `.deck` file that anyone can import as a new deck.

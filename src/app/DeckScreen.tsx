@@ -11,13 +11,13 @@ import { APP_NAME } from '../sync/config'
 import { useSession } from '../sync/session'
 import { useSyncStatus } from '../sync/syncStatus'
 import { loadCloud, loadLibrary } from './cloud'
+import { GuestNameDialog } from './GuestNameDialog'
 import { navigate } from './route'
 import { OnlineNow } from './OnlineNow'
 import { ShareDialog } from './ShareDialog'
-import { SignInButton } from './SignInButton'
 import './app.css'
 
-/** One deck, presented and (for its owner, editors and guests) edited. */
+/** One deck, presented and edited by everyone who has its link. */
 export function DeckScreen({ deckId, view }: { deckId: string; view: string | null }) {
   useEffect(() => {
     let close = () => {}
@@ -65,8 +65,16 @@ export function DeckScreen({ deckId, view }: { deckId: string; view: string | nu
       <DeckBar />
       <OnlineNow />
       <DeckNotice />
+      <AskGuestName />
     </>
   )
+}
+
+/** A guest who hasn't said what to call them is asked, once the deck has opened. */
+function AskGuestName() {
+  const unnamed = useSession((s) => !!s.user?.isGuest && !s.user.named)
+  const open = useSession((s) => s.deckStatus === 'ready' && !s.card?.trashed)
+  return <AnimatePresence>{unnamed && open && <GuestNameDialog key="guest-name" />}</AnimatePresence>
 }
 
 /** Top right: back to the decks, the deck's title, and sharing, copying and exporting it. */
@@ -81,12 +89,13 @@ function DeckBar() {
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
 
+  // Everyone with the link edits, shares the link on and exports. A copy is a new deck, which
+  // guests can't make.
   const member = role !== 'viewer'
   const guest = useSession((s) => !!s.user?.isGuest)
-  const mayExport = member || card?.linkAccess === 'copy'
-  // A copy is a new deck, which guests can't make. Guests can't share either: only export.
-  const mayCopy = mayExport && !guest
-  const mayShare = member && !guest
+  const mayExport = member
+  const mayCopy = member && !guest
+  const mayShare = member
 
   const run = async (label: string, work: () => Promise<void>) => {
     setBusy(label)
@@ -143,9 +152,7 @@ function DeckBar() {
         </span>
       )}
       <AnimatePresence>
-        {sharing && card && (
-          <ShareDialog key="share" card={card} isOwner={role === 'owner'} onClose={() => setSharing(false)} />
-        )}
+        {sharing && card && <ShareDialog key="share" card={card} onClose={() => setSharing(false)} />}
       </AnimatePresence>
     </div>
   )
@@ -154,9 +161,6 @@ function DeckBar() {
 /** Shown in place of the slides while they load, or when the deck can't be opened. */
 function DeckNotice() {
   const status = useSession((s) => s.deckStatus)
-  const auth = useSession((s) => s.auth)
-  const email = useSession((s) => s.user?.email)
-  const guest = useSession((s) => !!s.user?.isGuest)
   const problem = useSession((s) => s.deckProblem)
   const trashed = useSession((s) => s.card?.trashed)
   const phase = useSyncStatus((s) => s.engine?.phase)
@@ -165,25 +169,11 @@ function DeckNotice() {
   let body: ReactNode = null
   if (status === 'missing') {
     body = <Notice title="This deck isn’t here">It may have been moved to the Trash, or the link is wrong.</Notice>
-  } else if (status === 'denied' && auth === 'signedOut') {
-    // Private decks and missing ones look the same from outside, on purpose.
-    body = (
-      <Notice title="Sign in to open this deck">
-        If the deck was shared with you, sign in with that Google account. If it still doesn’t open, check the link.
-        <SignInButton />
-      </Notice>
-    )
-  } else if (status === 'denied' && guest) {
-    body = (
-      <Notice title="Can’t open this deck">
-        Your guest access to it has ended, or the link is wrong. Ask the owner for the current guest link and password.
-      </Notice>
-    )
   } else if (status === 'denied') {
+    // A deck in the Trash and a wrong link look the same from outside, on purpose.
     body = (
       <Notice title="Can’t open this deck">
-        It isn’t shared with {email ?? 'this account'}, or the link is wrong. Ask the owner to add your address or turn
-        on link sharing.
+        It may have been moved to the Trash, or the link is wrong. Ask whoever sent it for the link again.
       </Notice>
     )
   } else if (status === 'error') {

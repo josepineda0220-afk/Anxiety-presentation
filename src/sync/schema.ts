@@ -2,7 +2,7 @@
  * How decks are stored in Firestore, as plain data. firestore.rules enforces every limit here, so
  * keep the two in step.
  *
- *   decks/{deckId}                   the card: title, owner, who else may edit, link sharing, model
+ *   decks/{deckId}                   the card: title, owner, who else has opened it, model
  *   decks/{deckId}/index/main        the index: section order, box ids, snapshot bookkeeping
  *   decks/{deckId}/sections/{id}     one section and its slides
  *   decks/{deckId}/boxes/{id}        one text box, or an image on a slide
@@ -10,10 +10,10 @@
  *   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
  *   decks/{deckId}/models/{modelId}  a model's parts: their names and glow colours
  *   decks/{deckId}/models/{modelId}/chunks/{n}   an imported model's file, in pieces, never changed
- *   decks/{deckId}/invites/{id}        the guest link: who made it and when
- *   decks/{deckId}/inviteSecrets/{id}  its salted password hash, which nobody can read
- *   decks/{deckId}/joins/{uid}         a guest's password for the moment of joining, which nobody can read
- *   decks/{deckId}/guests/{uid}        a device a guest joined from, with their name
+ *   decks/{deckId}/presence/{uid}    someone with the deck open: name, role, last seen
+ *
+ * Anyone signed in who has a deck's link may open and edit it, with a Google account or as a guest
+ * (an anonymous account, one per device).
  *
  * Each section and each box is its own document with its own revision, so edits to different parts
  * never collide. Removing a part writes it again with `deleted: true`, since nothing may be deleted.
@@ -52,9 +52,9 @@ export const LIMITS = {
   partsPerSlide: 20,
   /** Model paths one slide can trace. */
   pathsPerSlide: 10,
-  /** People besides the owner who may edit a deck. */
+  /** Google accounts besides the owner a deck's card lists, so it shows under their Shared with me. */
   editors: 20,
-  /** Devices guests without a Google account have joined a deck from, and the characters in a guest's name. */
+  /** Guests' devices a deck's card lists, and the characters in a guest's name. */
   guests: 30,
   guestNameLength: 40,
   emailLength: 254,
@@ -114,21 +114,16 @@ export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 export const DEFAULT_MODEL = 'builtin:brain'
 export const MODEL_PATTERN = /^(builtin|uploaded):[A-Za-z0-9_-]{1,64}$/
 
-/** Who may open a deck from its link, besides its owner and editors. */
-export type LinkAccess = 'none' | 'view' | 'copy'
-export const LINK_ACCESS: readonly LinkAccess[] = ['none', 'view', 'copy']
-
 /** A deck's card: what My decks lists, and who may do what with the deck. */
 export interface DeckCard {
   id: string
   title: string
   ownerUid: string
   ownerEmail: string
-  /** Everyone besides the owner who may edit, lower case. */
+  /** The Google accounts besides the owner that have opened the deck by its link, lower case. */
   editorEmails: string[]
-  /** The anonymous accounts guests joined with, one per device. */
+  /** The anonymous accounts guests opened it with, one per device. */
   guestUids: string[]
-  linkAccess: LinkAccess
   model: string
   trashed: boolean
   createdAt: number
@@ -137,7 +132,7 @@ export interface DeckCard {
 }
 
 /** The card fields people may change. */
-export type CardChange = Partial<Pick<DeckCard, 'title' | 'editorEmails' | 'linkAccess' | 'trashed' | 'model'>>
+export type CardChange = Partial<Pick<DeckCard, 'title' | 'editorEmails' | 'trashed' | 'model'>>
 
 // ---- Models -------------------------------------------------------------------------------------
 
@@ -171,7 +166,7 @@ export interface ModelRecord {
   onboarded: boolean
 }
 
-/** An id nobody can guess, for a deck or an imported model, since anyone with a shared deck's link can open it. */
+/** An id nobody can guess, for a deck or an imported model, since anyone with a deck's link can edit it. */
 export function newId(): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
   const bytes = crypto.getRandomValues(new Uint8Array(20))
@@ -673,7 +668,6 @@ export function cardFromDoc(id: string, raw: unknown): DeckCard | null {
     ownerEmail: typeof raw.ownerEmail === 'string' ? raw.ownerEmail : '',
     editorEmails,
     guestUids,
-    linkAccess: LINK_ACCESS.includes(raw.linkAccess as LinkAccess) ? (raw.linkAccess as LinkAccess) : 'none',
     model: typeof raw.model === 'string' && MODEL_PATTERN.test(raw.model) ? raw.model : DEFAULT_MODEL,
     trashed: raw.trashed === true,
     createdAt: millisOf(raw.createdAt),
@@ -687,15 +681,30 @@ export function cleanTitle(title: string, fallback = 'Untitled deck'): string {
   return clean || fallback
 }
 
-/** What the signed-in person may do with a deck. */
+/**
+ * What the signed-in person may do with a deck. Anyone signed in with its link edits it: as its
+ * owner, with a Google account, or as a guest. Nobody edits a deck in the Trash.
+ */
 export function roleIn(
   card: DeckCard,
-  user: { uid: string; email: string | null } | null,
+  user: { uid: string; isGuest: boolean } | null,
 ): 'owner' | 'editor' | 'guest' | 'viewer' {
-  if (user && card.ownerUid === user.uid) return 'owner'
-  if (user?.email && card.editorEmails.includes(normalizeEmail(user.email))) return 'editor'
-  if (user && card.guestUids.includes(user.uid)) return 'guest'
-  return 'viewer'
+  if (!user) return 'viewer'
+  if (card.ownerUid === user.uid) return 'owner'
+  if (card.trashed) return 'viewer'
+  return user.isGuest ? 'guest' : 'editor'
+}
+
+/** The name a guest gives themselves: one line, trimmed, within the limit. */
+export function cleanName(name: string): string {
+  return (
+    name
+      // eslint-disable-next-line no-control-regex -- control characters are exactly what goes
+      .replace(/[\x00-\x1f\x7f]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, LIMITS.guestNameLength)
+  )
 }
 
 /**

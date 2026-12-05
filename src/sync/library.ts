@@ -65,8 +65,8 @@ export interface DeckLists {
 }
 
 /**
- * Follows the decks this person owns and the ones others share with them to edit. A guest owns
- * none, and has only the decks they joined with a guest link.
+ * Follows the decks this person owns and the ones others' links have opened for them. A guest owns
+ * none, and has only the decks they opened on this device.
  */
 export function watchDecks(
   user: AuthUser,
@@ -134,7 +134,6 @@ export async function createDeck(content: DeckFileContent): Promise<string> {
         ownerUid: uid,
         ownerEmail: email,
         editorEmails: [],
-        linkAccess: 'none',
         // An imported model is saved into the deck afterwards, and the card switched to it then.
         model: content.model && !content.model.startsWith('uploaded:') ? content.model : DEFAULT_MODEL,
         trashed: false,
@@ -169,7 +168,7 @@ export function createBlankDeck(title: string): Promise<string> {
   return createDeck({ title: clean, model: DEFAULT_MODEL, deck: deckToSnapshot(sections, boxes) })
 }
 
-/** Changes a deck's title, sharing or place in the trash. */
+/** Changes a deck's title, model or place in the trash, or (for its owner) who is listed on it. */
 export async function updateCard(deckId: string, change: CardChange): Promise<void> {
   const { db, uid } = connection()
   const update: Record<string, unknown> = {
@@ -178,7 +177,6 @@ export async function updateCard(deckId: string, change: CardChange): Promise<vo
     updatedBy: uid,
   }
   if (change.title !== undefined) update.title = cleanTitle(change.title)
-  if (change.linkAccess !== undefined) update.linkAccess = change.linkAccess
   if (change.trashed !== undefined) update.trashed = change.trashed
   if (change.model !== undefined) {
     if (!MODEL_PATTERN.test(change.model)) throw new Error('That is not a model this app knows.')

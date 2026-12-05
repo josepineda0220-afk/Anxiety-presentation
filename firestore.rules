@@ -1,36 +1,31 @@
 rules_version = '2';
 
-// Every deck has an owner, who may share it with a group of editors (by Google account email) and
-// let anyone with its link view it or copy it. Nobody may list or query decks except to find their
-// own and those shared with them. Every write must have exactly the expected fields and raise
-// `revision` by exactly 1, and nothing may ever be deleted: a deleted deck goes to the Trash. The
-// only deletions are the owner's, of the guest link and guests, a guest's of their join record, and
-// presence records, which say who has a deck open and come and go.
+// Every deck has an owner. Anyone signed in who has a deck's link may open and edit it: the link
+// is the deck's id, made of 20 random characters, and the only protection is who it is sent to.
+// Nobody may list or query decks except to find their own and those they have opened by link.
+// Every write must have exactly the expected fields and raise `revision` by exactly 1, and nothing
+// may ever be deleted: a deleted deck goes to the Trash, where only its owner can read it. The
+// only deletions are presence records, which say who has a deck open and come and go.
 //
-// People without a Google account can edit as guests. The owner makes a guest link, and a
-// password made in the owner's browser and shown to them once. Only a salted SHA-256 hash of the
-// password is stored, in inviteSecrets, which no one can ever read. A guest signs in anonymously
-// on each device and joins in one batch that checks the password and puts that device's uid on
-// the card. Guests cannot create decks, since that needs a verified email.
+// People with a Google account edit as themselves and are put on the card's editorEmails the first
+// time they open a deck, so it shows under Shared with me. Everyone else is signed in anonymously,
+// one account per device, and put on the card's guestUids instead. Guests cannot create decks,
+// since that needs a verified email.
 //
 // Layout (src/sync/schema.ts mirrors every limit below):
-//   decks/{deckId}                   card: title, owner, editors, link sharing, model, trash
+//   decks/{deckId}                   card: title, owner, who has opened it, model, trash
 //   decks/{deckId}/index/main        index: section order, box ids, snapshot bookkeeping
 //   decks/{deckId}/sections/{id}     one section and its slides
 //   decks/{deckId}/boxes/{id}        one text box, or an image on a slide
 //   decks/{deckId}/images/{id}       an image's file, written once and never changed
 //   decks/{deckId}/versions/{seq}    append-only snapshots of the whole deck
-//   decks/{deckId}/invites/{id}      the guest link: who made it and when
-//   decks/{deckId}/inviteSecrets/{id}  its salted password hash: never readable
-//   decks/{deckId}/joins/{uid}       a guest's password, for the moment of joining: never readable
-//   decks/{deckId}/guests/{uid}      a guest's device, with the name they gave
-//   decks/{deckId}/presence/{uid}    a member with the deck open: name, role, last seen
+//   decks/{deckId}/presence/{uid}    someone with the deck open: name, role, last seen
 service cloud.firestore {
   match /databases/{database}/documents {
 
     // ---- Who may do what -----------------------------------------------------------------------
 
-    // Google accounts carry a verified email. Editors are named by it, in lower case.
+    // Google accounts carry a verified email. The card lists them by it, in lower case.
     function signedInEmail() {
       return request.auth != null && request.auth.token.email_verified == true
         ? request.auth.token.email.lower()
@@ -41,83 +36,61 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == card.ownerUid;
     }
 
-    function isEditorOf(card) {
-      return signedInEmail() != '' && signedInEmail() in card.editorEmails;
-    }
-
-    // Guests are named by the uid of the anonymous account each of their devices joined with.
-    function isGuestOf(card) {
-      return request.auth != null && request.auth.uid in card.get('guestUids', []);
-    }
-
-    function isMemberOf(card) {
-      return isOwnerOf(card) || isEditorOf(card) || isGuestOf(card);
-    }
-
     function isAnonymous() {
       return request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous';
     }
 
-    // Owners and editors may read their decks; anyone may read one shared by link, unless it is in
-    // the Trash.
+    // Anyone signed in with the deck's link may read it, unless it is in the Trash, where only its
+    // owner can, to restore it.
     function mayRead(card) {
-      return isMemberOf(card) || (card.linkAccess != 'none' && !card.trashed);
+      return isOwnerOf(card) || (request.auth != null && !card.trashed);
     }
 
     function cardPath(deckId) {
       return /databases/$(database)/documents/decks/$(deckId);
     }
 
-    function invitePath(deckId, inviteId) {
-      return /databases/$(database)/documents/decks/$(deckId)/invites/$(inviteId);
-    }
-
-    function secretPath(deckId, inviteId) {
-      return /databases/$(database)/documents/decks/$(deckId)/inviteSecrets/$(inviteId);
-    }
-
-    function guestPath(deckId, uid) {
-      return /databases/$(database)/documents/decks/$(deckId)/guests/$(uid);
-    }
-
     function mayReadDeck(deckId) {
       return mayRead(get(cardPath(deckId)).data);
     }
 
-    // Writes check the card as it will be after the write, so a new deck's card and slides can be
-    // saved in one batch. Only the owner can change who the editors are, so this cannot be used to
-    // let oneself in.
+    // Anyone signed in with the link may edit a deck that isn't in the Trash. Writes check the card as
+    // it will be after the write, so a new deck's card and slides can be saved in one batch, and a
+    // write to a deck with no card is refused.
     function mayEditDeck(deckId) {
       let card = getAfter(cardPath(deckId)).data;
-      return isMemberOf(card) && !card.trashed;
+      return request.auth != null && !card.trashed;
     }
 
     // ---- Who is online --------------------------------------------------------------------------
 
-    // A member's role, as the app shows it: the owner, an editor by email, or a guest. Only an
-    // anonymous account can be a guest, and it has no email to test, so guests are told apart first.
+    // Someone's role, as the app shows it: the owner, an editor with a Google account, or a guest
+    // (an anonymous account).
     function memberRole(card) {
-      return isOwnerOf(card) ? 'owner' : (isGuestOf(card) ? 'guest' : 'editor');
+      return isOwnerOf(card) ? 'owner' : (isAnonymous() ? 'guest' : 'editor');
     }
 
-    // The name a member is shown by: a Google account's own name (or its email if it has none), or
-    // the name a guest gave when joining. Taken from the sign-in or the guest record, never from the
-    // writer, so nobody can appear online as somebody else.
-    function presenceName(deckId) {
-      let googleName = request.auth.token.get('name', '');
-      return isAnonymous()
-        ? get(guestPath(deckId, request.auth.uid)).data.name
-        : (googleName is string && googleName != '' ? googleName : signedInEmail());
+    // The name a Google account is shown by: its own name, or its email if it has none. Taken from
+    // the sign-in, so no Google account can appear online as another one.
+    function googleName() {
+      let name = request.auth.token.get('name', '');
+      return name is string && name != '' ? name : signedInEmail();
     }
 
-    // Written when a member opens a deck and every half minute while it stays open.
+    // The name a guest gives themselves: one line of up to 40 characters, not all spaces.
+    function isName(value) {
+      return value is string && value.matches('[^\\x00-\\x1f\\x7f]{1,40}') && value.trim().size() > 0;
+    }
+
+    // Written when someone opens a deck and every half minute while it stays open. A guest has no
+    // name from a sign-in, so they show by the one they typed; their role still says guest.
     function isValidPresence(deckId, data) {
       let card = get(cardPath(deckId)).data;
-      return isMemberOf(card) && !card.trashed
+      return request.auth != null && !card.trashed
         && hasExactly(data, ['name', 'role', 'seenAt'], [])
         && data.seenAt == request.time
         && data.role == memberRole(card)
-        && data.name == presenceName(deckId);
+        && (isAnonymous() ? isName(data.name) : (data.name != '' && data.name == googleName()));
     }
 
     // ---- Shared checks -------------------------------------------------------------------------
@@ -168,7 +141,7 @@ service cloud.firestore {
     function isValidCard(data) {
       return hasExactly(data,
           ['schemaVersion', 'revision', 'updatedAt', 'updatedBy', 'title', 'ownerUid', 'ownerEmail', 'editorEmails',
-            'linkAccess', 'model', 'trashed', 'createdAt', 'editedAt'], ['guestUids'])
+            'model', 'trashed', 'createdAt', 'editedAt'], ['guestUids', 'linkAccess'])
         && isStamped(data)
         && data.title is string
         && data.title.size() >= 1
@@ -178,7 +151,8 @@ service cloud.firestore {
         && data.ownerEmail.size() <= 254
         && isEmailList(data.editorEmails)
         && (!('guestUids' in data) || isIdList(data.guestUids, 30))
-        && data.linkAccess in ['none', 'view', 'copy']
+        // Left on decks made when link sharing could be off or view only. It no longer means anything.
+        && (!('linkAccess' in data) || data.linkAccess in ['none', 'view', 'copy'])
         && data.model is string
         && data.model.matches('(builtin|uploaded):[A-Za-z0-9_-]{1,64}')
         && data.trashed is bool
@@ -187,91 +161,40 @@ service cloud.firestore {
         && (data.editedAt == request.time || (resource != null && data.editedAt == resource.data.editedAt));
     }
 
-    // Editors and guests may rename a deck, mark it edited and choose its model; everything else on
-    // the card is the owner's, except that a guest adds themselves when they join with the link. The
-    // owner can remove guests but never add one. A deck can only be switched to an imported model
-    // the deck already holds.
+    // Anyone with the link may rename a deck, mark it edited and choose its model, and add
+    // themselves to the card; everything else on it is the owner's. The owner can remove people but
+    // never add a guest. A deck can only be switched to an imported model the deck already holds.
     function isValidCardChange(deckId) {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
-      return changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editorEmails', 'linkAccess', 'trashed', 'editedAt', 'model', 'guestUids'])
+      return changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editorEmails', 'trashed', 'editedAt', 'model', 'guestUids'])
         && ((isOwnerOf(resource.data)
             && resource.data.get('guestUids', []).hasAll(request.resource.data.get('guestUids', [])))
-          || ((isEditorOf(resource.data) || isGuestOf(resource.data)) && !resource.data.trashed
-            && changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editedAt', 'model']))
-          || (changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'guestUids']) && isJoining(deckId)))
+          || (request.auth != null && !resource.data.trashed
+            && (changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'title', 'editedAt', 'model'])
+              || (changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'editorEmails']) && isAddingOwnEmail())
+              || (changed.hasOnly(['revision', 'updatedAt', 'updatedBy', 'guestUids']) && isAddingOwnGuestUid()))))
         && (!changed.hasAny(['model'])
           || request.resource.data.model == 'builtin:brain'
           || hasModel(deckId, request.resource.data.model.split(':')[1]));
     }
 
-    // ---- Guests and the guest link ------------------------------------------------------------
+    // ---- Putting oneself on the card -----------------------------------------------------------
 
-    function joinPath(deckId, uid) {
-      return /databases/$(database)/documents/decks/$(deckId)/joins/$(uid);
+    // A Google account that opens a deck by its link adds exactly its own email, once, so the deck
+    // shows under Shared with me.
+    function isAddingOwnEmail() {
+      let before = resource.data.editorEmails;
+      return signedInEmail() != ''
+        && !(signedInEmail() in before)
+        && request.resource.data.editorEmails == before.concat([signedInEmail()]);
     }
 
-    // Joining is one batch: a join record carrying the password, the guest's own record, and their
-    // uid appended to the card. The join record is where the password is checked (isValidJoin); the
-    // other two writes only go through with a join record made in this same batch, for this link.
-    function isJoiningNow(deckId, inviteId) {
-      let join = joinPath(deckId, request.auth.uid);
-      return isAnonymous()
-        && !exists(join)
-        && getAfter(join).data.inviteId == inviteId;
-    }
-
-    // A guest adds exactly their own uid to the card, once per device.
-    function isJoining(deckId) {
+    // A guest's device does the same with its own uid.
+    function isAddingOwnGuestUid() {
       let before = resource.data.get('guestUids', []);
       return isAnonymous()
-        && !resource.data.trashed
         && !(request.auth.uid in before)
-        && request.resource.data.guestUids == before.concat([request.auth.uid])
-        && isJoiningNow(deckId, getAfter(guestPath(deckId, request.auth.uid)).data.inviteId);
-    }
-
-    // The name a guest gives themselves: one line of up to 40 characters, not all spaces.
-    function isName(value) {
-      return value is string && value.matches('[^\\x00-\\x1f\\x7f]{1,40}') && value.trim().size() > 0;
-    }
-
-    function isValidInvite(data) {
-      return hasExactly(data, ['createdBy', 'createdAt'], [])
-        && data.createdBy == request.auth.uid
-        && data.createdAt == request.time;
-    }
-
-    // The hash is SHA-256 of the salt, a colon and the password, as src/sync/inviteCode.ts makes it.
-    function isValidInviteSecret(data) {
-      return hasExactly(data, ['salt', 'hash'], [])
-        && data.salt is string
-        && data.salt.matches('[A-Za-z0-9_-]{22}')
-        && data.hash is bytes
-        && data.hash.size() == 32;
-    }
-
-    // The password check: it hashes, with the link's salt, to the link's stored hash. The same batch
-    // must record the guest and put them on the card. A wrong password and a link that was reset or
-    // turned off are refused alike, so a refusal says nothing.
-    function isValidJoin(deckId, data) {
-      let secret = get(secretPath(deckId, data.inviteId)).data;
-      let card = getAfter(cardPath(deckId)).data;
-      return hasExactly(data, ['inviteId', 'proof'], [])
-        && isId(data.inviteId)
-        && data.proof is string
-        && data.proof.matches('[0-9A-HJKMNP-TV-Z]{16}')
-        && hashing.sha256(secret.salt + ':' + data.proof) == secret.hash
-        && getAfter(guestPath(deckId, request.auth.uid)).data.inviteId == data.inviteId
-        && request.auth.uid in card.get('guestUids', [])
-        && !card.trashed;
-    }
-
-    function isValidGuest(deckId, data) {
-      return hasExactly(data, ['inviteId', 'name', 'joinedAt'], [])
-        && isId(data.inviteId)
-        && isName(data.name)
-        && data.joinedAt == request.time
-        && isJoiningNow(deckId, data.inviteId);
+        && request.resource.data.guestUids == before.concat([request.auth.uid]);
     }
 
     // ---- The index document --------------------------------------------------------------------
@@ -495,59 +418,18 @@ service cloud.firestore {
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.ownerEmail == signedInEmail()
         && request.resource.data.createdAt == request.time
-        && request.resource.data.trashed == false;
+        && request.resource.data.trashed == false
+        && !('guestUids' in request.resource.data);
       allow update: if isValidCard(request.resource.data)
         && isValidCardChange(deckId)
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.ownerEmail == resource.data.ownerEmail
         && request.resource.data.createdAt == resource.data.createdAt;
 
-      // The deck's guest link. Members may see that it exists; the link itself is only ids.
-      match /invites/{inviteId} {
-        allow get, list: if isMemberOf(get(cardPath(deckId)).data);
-        // Written in one batch with its secret.
-        allow create: if isOwnerOf(get(cardPath(deckId)).data)
-          && !get(cardPath(deckId)).data.trashed
-          && isId(inviteId)
-          && isValidInvite(request.resource.data)
-          && existsAfter(secretPath(deckId, inviteId));
-        allow delete: if isOwnerOf(get(cardPath(deckId)).data);
-      }
-
-      // Never readable by anyone, the owner included: it holds the password's salted hash.
-      match /inviteSecrets/{inviteId} {
-        allow get, list: if false;
-        allow create: if isOwnerOf(get(cardPath(deckId)).data)
-          && isId(inviteId)
-          && isValidInviteSecret(request.resource.data)
-          && existsAfter(invitePath(deckId, inviteId));
-        allow delete: if isOwnerOf(get(cardPath(deckId)).data);
-      }
-
-      // Holds a guest's password for the moment it takes to join, so the rules can check it.
-      // Never readable by anyone; the guest's device deletes it as soon as it has joined.
-      match /joins/{guestUid} {
-        allow get, list: if false;
-        allow create: if isAnonymous()
-          && guestUid == request.auth.uid
-          && isValidJoin(deckId, request.resource.data);
-        allow delete: if (request.auth != null && guestUid == request.auth.uid)
-          || isOwnerOf(get(cardPath(deckId)).data);
-      }
-
-      // One per device a guest joined from, with the name they gave.
-      match /guests/{guestUid} {
-        allow get, list: if isMemberOf(get(cardPath(deckId)).data);
-        allow create: if isAnonymous()
-          && guestUid == request.auth.uid
-          && isValidGuest(deckId, request.resource.data);
-        allow delete: if isOwnerOf(get(cardPath(deckId)).data);
-      }
-
-      // Who has the deck open. Members see each other; each writes only their own record, and the
-      // owner may clear one (removing a guest does).
+      // Who has the deck open. Everyone who may read the deck sees who is here; each writes only
+      // their own record, and the owner may clear one.
       match /presence/{uid} {
-        allow get, list: if isMemberOf(get(cardPath(deckId)).data);
+        allow get, list: if mayReadDeck(deckId);
         allow create, update: if request.auth != null
           && uid == request.auth.uid
           && isValidPresence(deckId, request.resource.data);
@@ -585,7 +467,7 @@ service cloud.firestore {
       }
 
       match /versions/{seq} {
-        allow get, list: if isMemberOf(get(cardPath(deckId)).data);
+        allow get, list: if mayReadDeck(deckId);
         allow create: if mayEditDeck(deckId) && isValidVersion(deckId, seq);
       }
 

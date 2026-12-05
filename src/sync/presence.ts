@@ -1,25 +1,18 @@
 /**
  * Who else has a deck open: the owner, editors and guests, each shown by name.
  *
- * While a member has a deck open and the tab is showing, their device keeps a record at
+ * While someone has a deck open and the tab is showing, their device keeps a record at
  * decks/{deckId}/presence/{uid}, rewritten every half minute with the server's time. Hiding the tab
  * or leaving the deck deletes it. Someone counts as online while their record is fresher than
  * STALE_MS, so a device that vanishes without saying goodbye drops off on its own.
  *
- * firestore.rules decide the name and role a record may carry (from the sign-in, or the name a
- * guest joined with), so nobody can appear as someone else. Loads with the Firebase chunk.
+ * firestore.rules decide the role a record carries, and a Google account's name (from its sign-in),
+ * so no Google account can appear as another. A guest shows by the name they gave on this device.
+ * Loads with the Firebase chunk.
  */
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  onSnapshot,
-  serverTimestamp,
-  setDoc,
-  type Timestamp,
-} from 'firebase/firestore'
+import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc, type Timestamp } from 'firebase/firestore'
 import { getFirebase } from './firebase'
+import { cleanName } from './schema'
 
 export type PresenceRole = 'owner' | 'editor' | 'guest'
 
@@ -64,7 +57,7 @@ export function onlineOthers(records: PresenceRecord[], self: OnlinePerson, now:
 }
 
 /**
- * Marks this member as online in the deck and follows who else is, calling back with them now and
+ * Marks this person as online in the deck and follows who else is, calling back with them now and
  * on every change. Returns a function that stops both and deletes this member's record.
  */
 export function watchPresence(
@@ -92,12 +85,10 @@ export function watchPresence(
     onChange(people)
   }
 
-  // The name the rules expect: the account's own name from its sign-in, or a guest's joining name.
+  // The name the rules expect: the account's own name from its sign-in, or the name a guest gave.
+  // A guest who hasn't given one yet doesn't show until they do.
   const nameFor = async (): Promise<string | null> => {
-    if (user.isAnonymous) {
-      const guest = await getDoc(doc(db, 'decks', deckId, 'guests', user.uid)).catch(() => null)
-      return (guest?.data()?.name as string | undefined) ?? null
-    }
+    if (user.isAnonymous) return cleanName(user.displayName ?? '') || null
     const claims = (await user.getIdTokenResult()).claims
     const own = typeof claims.name === 'string' ? claims.name : ''
     return own || (user.emailVerified && user.email ? user.email.toLowerCase() : null)

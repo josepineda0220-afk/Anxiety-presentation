@@ -30,7 +30,6 @@ import {
   type Firestore,
 } from 'firebase/firestore'
 import { blankDeck, type Section } from '../../src/data/sections'
-import { hashInviteCode, newSalt } from '../../src/sync/inviteCode'
 import type { TextBox } from '../../src/deck/deckStore'
 import {
   SCHEMA_VERSION,
@@ -51,6 +50,8 @@ const INDEX = `${DECK}/index/main`
 const OWNER = { uid: 'owner-uid', email: 'owner@example.com' }
 const EDITOR = { uid: 'editor-uid', email: 'pal@example.com' }
 const STRANGER = { uid: 'stranger-uid', email: 'stranger@example.com' }
+const GUEST = 'guest-uid'
+const GUEST2 = 'guest2-uid'
 
 let env: RulesTestEnvironment
 
@@ -78,7 +79,12 @@ const editor = () => as(EDITOR)
 const stranger = () => as(STRANGER)
 /** Someone who signed up with the editor's address but never proved they own it. */
 const unverified = () => as({ uid: 'sneaky-uid', email: EDITOR.email }, false)
+/** Nobody signed in at all. */
 const anonymous = (): Firestore => env.unauthenticatedContext().firestore() as unknown as Firestore
+/** A guest: an anonymous account, as signInAnonymously makes, with no email and provider 'anonymous'. */
+const guestAs = (uid: string): Firestore =>
+  env.authenticatedContext(uid, { firebase: { sign_in_provider: 'anonymous' } }).firestore() as unknown as Firestore
+const guest = () => guestAs(GUEST)
 
 const sampleSection: Section = {
   id: 'sec-1',
@@ -157,7 +163,6 @@ const cardDoc = (overrides: Record<string, unknown> = {}, user = OWNER) => ({
   ownerUid: user.uid,
   ownerEmail: user.email,
   editorEmails: [],
-  linkAccess: 'none',
   model: 'builtin:brain',
   trashed: false,
   createdAt: serverTimestamp(),
@@ -290,19 +295,15 @@ describe('making a deck', () => {
     await assertFails(setDoc(doc(owner(), DECK), cardDoc({ trashed: true })))
     await assertFails(setDoc(doc(owner(), DECK), cardDoc({ secret: 1 })))
     await assertFails(setDoc(doc(owner(), DECK), cardDoc({ linkAccess: 'edit' })))
+    await assertFails(setDoc(doc(owner(), DECK), cardDoc({ guestUids: [GUEST] })))
     await assertFails(setDoc(doc(owner(), DECK), cardDoc({ model: 'https://example.com/x.glb' })))
     await assertFails(setDoc(doc(owner(), DECK), cardDoc({ title: '' })))
-  })
-
-  it('refuses slides written into someone else’s deck', async () => {
-    await seedCard()
-    await assertFails(setDoc(doc(stranger(), `${DECK}/boxes/box-9`), boxDoc(1, {}, STRANGER.uid)))
-    await assertFails(setDoc(doc(stranger(), INDEX), indexDoc(1, {}, STRANGER.uid)))
   })
 
   it('refuses a card that takes over an existing deck', async () => {
     await seedCard()
     await assertFails(setDoc(doc(stranger(), DECK), cardDoc({}, STRANGER)))
+    await assertFails(setDoc(doc(editor(), DECK), cardDoc({}, EDITOR)))
   })
 })
 
@@ -324,37 +325,41 @@ describe('reading', () => {
       getDoc(doc(db, `${DECK}/boxes/box-1`)),
     ])
 
-  it('lets the owner and editors read a private deck, and nobody else', async () => {
+  it('lets anyone signed in with the link read a deck, with Google or as a guest', async () => {
     await seedCard()
-    await assertSucceeds(readAll(owner()))
-    await assertSucceeds(readAll(editor()))
-    await assertFails(getDoc(doc(stranger(), DECK)))
-    await assertFails(getDoc(doc(stranger(), `${DECK}/boxes/box-1`)))
-    await assertFails(getDoc(doc(anonymous(), INDEX)))
-    await assertFails(getDoc(doc(unverified(), `${DECK}/sections/sec-1`)))
+    for (const db of [owner(), editor(), stranger(), guest(), unverified()]) await assertSucceeds(readAll(db))
   })
 
-  it('lets anyone with the link read a deck shared to view or copy', async () => {
-    for (const linkAccess of ['view', 'copy']) {
+  it('refuses a visitor who isn’t signed in at all', async () => {
+    await seedCard()
+    await assertFails(getDoc(doc(anonymous(), DECK)))
+    await assertFails(getDoc(doc(anonymous(), INDEX)))
+    await assertFails(getDoc(doc(anonymous(), `${DECK}/boxes/box-1`)))
+  })
+
+  it('opens decks made when the link could be off or view only, whatever that setting was', async () => {
+    for (const linkAccess of ['none', 'view', 'copy']) {
       await seedCard({ linkAccess })
-      await assertSucceeds(readAll(anonymous()))
       await assertSucceeds(readAll(stranger()))
+      await assertSucceeds(setDoc(doc(stranger(), `${DECK}/boxes/box-${linkAccess}`), boxDoc(1, {}, STRANGER.uid)))
     }
   })
 
-  it('hides a deck in the Trash from its link, but not from its owner', async () => {
-    await seedCard({ linkAccess: 'view', trashed: true })
-    await assertFails(getDoc(doc(anonymous(), DECK)))
-    await assertFails(getDoc(doc(anonymous(), `${DECK}/boxes/box-1`)))
+  it('hides a deck in the Trash from everyone but its owner, even people on its card', async () => {
+    await seedCard({ trashed: true, guestUids: [GUEST] })
+    for (const db of [editor(), stranger(), guest()]) {
+      await assertFails(getDoc(doc(db, DECK)))
+      await assertFails(getDoc(doc(db, `${DECK}/boxes/box-1`)))
+      await assertFails(getDocs(collection(db, `${DECK}/versions`)))
+    }
     await assertSucceeds(readAll(owner()))
   })
 
-  it('lets only the owner and editors read and list versions, even when the link is shared', async () => {
-    await seedCard({ linkAccess: 'copy' })
+  it('lets anyone with the link read and list versions, to restore one', async () => {
+    await seedCard()
+    await assertSucceeds(getDocs(collection(stranger(), `${DECK}/versions`)))
+    await assertSucceeds(getDoc(doc(guest(), `${DECK}/versions/1`)))
     await assertFails(getDoc(doc(anonymous(), `${DECK}/versions/1`)))
-    await assertFails(getDocs(collection(stranger(), `${DECK}/versions`)))
-    await assertSucceeds(getDocs(collection(owner(), `${DECK}/versions`)))
-    await assertSucceeds(getDoc(doc(editor(), `${DECK}/versions/1`)))
   })
 
   it('lets nobody list sections or boxes, not even the owner', async () => {
@@ -398,7 +403,15 @@ describe('finding one’s decks', () => {
     await assertFails(
       getDocs(query(collection(stranger(), 'decks'), where('editorEmails', 'array-contains', EDITOR.email))),
     )
-    await assertFails(getDocs(query(collection(anonymous(), 'decks'), where('linkAccess', '==', 'view'))))
+    await assertFails(getDocs(query(collection(stranger(), 'decks'), where('trashed', '==', false))))
+    await assertFails(getDocs(query(collection(guest(), 'decks'), where('trashed', '==', false))))
+  })
+
+  it('lets a guest find the decks they opened, and only theirs', async () => {
+    await seedCard({ guestUids: [GUEST] })
+    await assertSucceeds(getDocs(query(collection(guest(), 'decks'), where('guestUids', 'array-contains', GUEST))))
+    await assertFails(getDocs(query(collection(guest(), 'decks'), where('guestUids', 'array-contains', GUEST2))))
+    await assertFails(getDocs(query(collection(guestAs(GUEST2), 'decks'), where('guestUids', 'array-contains', GUEST))))
   })
 
   it('refuses an unverified account that claims an editor’s email', async () => {
@@ -413,32 +426,74 @@ describe('changing a card', () => {
     await seedCard()
   })
 
-  it('lets the owner share, unshare, rename and trash the deck', async () => {
+  it('lets the owner change who is listed, rename and trash the deck', async () => {
     const db = owner()
     const ref = doc(db, DECK)
     await assertSucceeds(updateDoc(ref, { editorEmails: [EDITOR.email, 'b@example.com'], ...cardStamp(OWNER.uid) }))
-    await assertSucceeds(updateDoc(ref, { linkAccess: 'copy', ...cardStamp(OWNER.uid) }))
+    await assertSucceeds(updateDoc(ref, { editorEmails: [], ...cardStamp(OWNER.uid) }))
     await assertSucceeds(updateDoc(ref, { title: 'Renamed', ...cardStamp(OWNER.uid) }))
     await assertSucceeds(updateDoc(ref, { trashed: true, ...cardStamp(OWNER.uid) }))
     await assertSucceeds(updateDoc(ref, { trashed: false, ...cardStamp(OWNER.uid) }))
   })
 
-  it('lets an editor rename the deck and mark it edited, and nothing else', async () => {
-    const ref = doc(editor(), DECK)
-    await assertSucceeds(updateDoc(ref, { title: 'Our talk', ...cardStamp(EDITOR.uid) }))
-    await assertSucceeds(updateDoc(ref, { editedAt: serverTimestamp(), ...cardStamp(EDITOR.uid) }))
-    await assertFails(updateDoc(ref, { editorEmails: [EDITOR.email, 'friend@example.com'], ...cardStamp(EDITOR.uid) }))
-    await assertFails(updateDoc(ref, { linkAccess: 'view', ...cardStamp(EDITOR.uid) }))
-    await assertFails(updateDoc(ref, { trashed: true, ...cardStamp(EDITOR.uid) }))
+  it('lets anyone with the link rename the deck and mark it edited, and nothing else', async () => {
+    for (const [db, uid] of [
+      [editor(), EDITOR.uid],
+      [stranger(), STRANGER.uid],
+      [guest(), GUEST],
+    ] as const) {
+      const ref = doc(db, DECK)
+      await assertSucceeds(updateDoc(ref, { title: `Renamed by ${uid}`, ...cardStamp(uid) }))
+      await assertSucceeds(updateDoc(ref, { editedAt: serverTimestamp(), ...cardStamp(uid) }))
+      await assertFails(updateDoc(ref, { editorEmails: ['friend@example.com'], ...cardStamp(uid) }))
+      await assertFails(updateDoc(ref, { trashed: true, ...cardStamp(uid) }))
+    }
+    await assertFails(updateDoc(doc(anonymous(), DECK), { title: 'Nobody', ...cardStamp('nobody') }))
   })
 
-  it('refuses anyone else, including someone adding themselves as an editor', async () => {
-    await assertFails(updateDoc(doc(stranger(), DECK), { title: 'Mine now', ...cardStamp(STRANGER.uid) }))
+  it('lets nobody change the old link setting, not even the owner', async () => {
+    await seedCard({ linkAccess: 'none' })
+    await assertFails(updateDoc(doc(owner(), DECK), { linkAccess: 'view', ...cardStamp(OWNER.uid) }))
+    await assertFails(updateDoc(doc(stranger(), DECK), { linkAccess: 'copy', ...cardStamp(STRANGER.uid) }))
+    await assertSucceeds(updateDoc(doc(owner(), DECK), { title: 'Still fine', ...cardStamp(OWNER.uid) }))
+  })
+
+  it('lets a Google account opening the link add its own email, once', async () => {
+    const ref = doc(stranger(), DECK)
+    await assertSucceeds(updateDoc(ref, { editorEmails: arrayUnion(STRANGER.email), ...cardStamp(STRANGER.uid) }))
     await assertFails(
-      updateDoc(doc(stranger(), DECK), {
-        editorEmails: arrayUnion(STRANGER.email),
-        ...cardStamp(STRANGER.uid),
+      updateDoc(ref, { editorEmails: [EDITOR.email, STRANGER.email, STRANGER.email], ...cardStamp(STRANGER.uid) }),
+    )
+    const found = await getDocs(
+      query(collection(stranger(), 'decks'), where('editorEmails', 'array-contains', STRANGER.email)),
+    )
+    expect(found.docs.map((d) => d.id)).toEqual([DECK_ID])
+  })
+
+  it('refuses adding anyone else, removing anyone, or an email that isn’t proven', async () => {
+    const ref = doc(stranger(), DECK)
+    await assertFails(updateDoc(ref, { editorEmails: arrayUnion('friend@example.com'), ...cardStamp(STRANGER.uid) }))
+    await assertFails(
+      updateDoc(ref, { editorEmails: arrayUnion(STRANGER.email, 'friend@example.com'), ...cardStamp(STRANGER.uid) }),
+    )
+    await assertFails(updateDoc(ref, { editorEmails: [STRANGER.email], ...cardStamp(STRANGER.uid) }))
+    await assertFails(
+      updateDoc(doc(as({ uid: 'sneaky-uid', email: 'new@example.com' }, false), DECK), {
+        editorEmails: arrayUnion('new@example.com'),
+        ...cardStamp('sneaky-uid'),
       }),
+    )
+    await assertFails(updateDoc(doc(guest(), DECK), { editorEmails: arrayUnion('g@example.com'), ...cardStamp(GUEST) }))
+  })
+
+  it('stops anyone adding themselves to a deck in the Trash, or past 20 emails', async () => {
+    await seedCard({ trashed: true })
+    await assertFails(
+      updateDoc(doc(stranger(), DECK), { editorEmails: arrayUnion(STRANGER.email), ...cardStamp(STRANGER.uid) }),
+    )
+    await seedCard({ editorEmails: Array.from({ length: 20 }, (_, i) => `p${i}@example.com`) })
+    await assertFails(
+      updateDoc(doc(stranger(), DECK), { editorEmails: arrayUnion(STRANGER.email), ...cardStamp(STRANGER.uid) }),
     )
   })
 
@@ -471,32 +526,24 @@ describe('who may write the slides', () => {
     await seedCard()
   })
 
-  it('lets the owner and editors write; the stamp must name the writer', async () => {
+  it('lets anyone signed in with the link write; the stamp must name the writer', async () => {
     await assertSucceeds(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(1)))
     await assertSucceeds(setDoc(doc(editor(), `${DECK}/boxes/box-2`), boxDoc(1, {}, EDITOR.uid)))
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-3`), boxDoc(1, {}, OWNER.uid)))
+    await assertSucceeds(setDoc(doc(stranger(), `${DECK}/boxes/box-3`), boxDoc(1, {}, STRANGER.uid)))
+    await assertSucceeds(setDoc(doc(guest(), `${DECK}/sections/sec-9`), sectionDoc(1, {}, GUEST)))
+    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-4`), boxDoc(1, {}, OWNER.uid)))
+    await assertFails(setDoc(doc(guest(), `${DECK}/boxes/box-5`), boxDoc(1, {}, STRANGER.uid)))
   })
 
-  it('refuses strangers, signed-out visitors and unverified accounts', async () => {
-    await assertFails(setDoc(doc(stranger(), `${DECK}/boxes/box-1`), boxDoc(1, {}, STRANGER.uid)))
+  it('refuses a visitor who isn’t signed in', async () => {
     await assertFails(setDoc(doc(anonymous(), `${DECK}/boxes/box-1`), boxDoc(1, { updatedBy: 'nobody' })))
-    await assertFails(setDoc(doc(unverified(), `${DECK}/boxes/box-1`), boxDoc(1, {}, 'sneaky-uid')))
-  })
-
-  it('refuses link viewers, even when the link lets them copy', async () => {
-    await seedCard({ linkAccess: 'copy' })
-    await assertFails(setDoc(doc(stranger(), `${DECK}/boxes/box-1`), boxDoc(1, {}, STRANGER.uid)))
   })
 
   it('stops everyone writing to a deck in the Trash', async () => {
     await seedCard({ trashed: true })
     await assertFails(setDoc(doc(owner(), `${DECK}/boxes/box-1`), boxDoc(1)))
     await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, {}, EDITOR.uid)))
-  })
-
-  it('stops an editor the owner removed', async () => {
-    await seedCard({ editorEmails: [] })
-    await assertFails(setDoc(doc(editor(), `${DECK}/boxes/box-1`), boxDoc(1, {}, EDITOR.uid)))
+    await assertFails(setDoc(doc(guest(), `${DECK}/boxes/box-1`), boxDoc(1, {}, GUEST)))
   })
 
   it('refuses a client-chosen updatedAt, or an unknown schema version', async () => {
@@ -753,9 +800,11 @@ describe('snapshot timing', () => {
     await assertFails(snapshotBatch(owner(), 4))
   })
 
-  it('refuses a version from someone who may not edit', async () => {
+  it('saves a version from anyone with the link, but not into a deck in the Trash', async () => {
     await seedIndex()
-    await assertFails(snapshotBatch(stranger(), 3, versionDoc(3, {}, STRANGER.uid), {}, STRANGER.uid))
+    await assertSucceeds(snapshotBatch(guest(), 3, versionDoc(3, {}, GUEST), {}, GUEST))
+    await seedCard({ trashed: true })
+    await assertFails(snapshotBatch(owner(), 4))
   })
 })
 
@@ -904,13 +953,15 @@ describe('a deck’s 3D model', () => {
     await assertFails(setDoc(doc(owner(), `${MODEL}/chunks/0`), chunkDoc()))
   })
 
-  it('refuses strangers and link viewers, but lets link viewers read the model', async () => {
-    await seedCard({ linkAccess: 'view' })
-    await assertFails(setDoc(doc(stranger(), `${MODEL}/chunks/0`), chunkDoc(STRANGER.uid)))
+  it('lets anyone with the link save and read a model, and nobody signed out', async () => {
+    await seedCard()
+    await assertSucceeds(setDoc(doc(guest(), `${DECK}/models/m-guest/chunks/0`), chunkDoc(GUEST)))
+    await assertFails(setDoc(doc(anonymous(), `${MODEL}/chunks/0`), chunkDoc('nobody')))
     await seedModel()
     await assertSucceeds(getDoc(doc(stranger(), MODEL)))
-    await assertSucceeds(getDoc(doc(stranger(), `${MODEL}/chunks/1`)))
-    await assertFails(updateDoc(doc(stranger(), MODEL), { onboarded: true, ...cardStamp(STRANGER.uid) }))
+    await assertSucceeds(getDoc(doc(guest(), `${MODEL}/chunks/1`)))
+    await assertFails(getDoc(doc(anonymous(), MODEL)))
+    await assertSucceeds(updateDoc(doc(stranger(), MODEL), { onboarded: true, ...cardStamp(STRANGER.uid) }))
   })
 
   it('lets editors rename parts and recolour them, but never swap the file or its parts', async () => {
@@ -939,221 +990,52 @@ describe('a deck’s 3D model', () => {
     await assertSucceeds(updateDoc(doc(db, DECK), { model: 'uploaded:m1', ...cardStamp(EDITOR.uid) }))
     await assertSucceeds(updateDoc(doc(db, DECK), { model: 'builtin:brain', ...cardStamp(EDITOR.uid) }))
     await assertFails(updateDoc(doc(db, DECK), { model: 'uploaded:missing', ...cardStamp(EDITOR.uid) }))
-    await assertFails(updateDoc(doc(stranger(), DECK), { model: 'uploaded:m1', ...cardStamp(STRANGER.uid) }))
+    await assertSucceeds(updateDoc(doc(guest(), DECK), { model: 'uploaded:m1', ...cardStamp(GUEST) }))
   })
 })
 
-describe('guests with the guest link', () => {
-  const GUEST = 'guest-uid'
-  const GUEST2 = 'guest2-uid'
-  const LINK = 'link-1'
-  const CODE = '7KQ4MZ2X9TRBWH6F'
-  const SECRET = `${DECK}/inviteSecrets/${LINK}`
-
-  /** An anonymous account, as signInAnonymously makes: no email, provider 'anonymous'. */
-  const guestAs = (uid: string): Firestore =>
-    env.authenticatedContext(uid, { firebase: { sign_in_provider: 'anonymous' } }).firestore() as unknown as Firestore
-  const guest = () => guestAs(GUEST)
+describe('guests without a Google account', () => {
   /** A signed-in account with no email that isn't anonymous, such as a phone number. */
   const noEmail = () => env.authenticatedContext('phone-uid', {}).firestore() as unknown as Firestore
-
-  /** A guest link as createGuestLink leaves it. */
-  async function seedLink(id = LINK, code = CODE) {
-    const salt = newSalt()
-    const hash = await hashInviteCode(salt, code)
-    await seed({
-      [`${DECK}/invites/${id}`]: { createdBy: OWNER.uid, createdAt: minutesAgo(5) },
-      [`${DECK}/inviteSecrets/${id}`]: { salt, hash: Bytes.fromUint8Array(hash) },
-    })
-  }
-
-  type Part = 'join' | 'guest' | 'card'
-
-  /** What joinDeck writes, or some of it. */
-  function join(
-    db: Firestore,
-    uid: string,
-    {
-      code = CODE,
-      linkId = LINK,
-      name = 'Sam' as unknown,
-      parts = ['join', 'guest', 'card'] as Part[],
-      guestUids = arrayUnion(uid) as unknown,
-    } = {},
-  ) {
-    const batch = writeBatch(db)
-    if (parts.includes('join')) batch.set(doc(db, `${DECK}/joins/${uid}`), { inviteId: linkId, proof: code })
-    if (parts.includes('guest')) {
-      batch.set(doc(db, `${DECK}/guests/${uid}`), { inviteId: linkId, name, joinedAt: serverTimestamp() })
-    }
-    if (parts.includes('card')) batch.update(doc(db, DECK), { ...cardStamp(uid), guestUids })
-    return batch.commit()
-  }
-
-  /** What createGuestLink writes. */
-  async function makeLink(db: Firestore, uid: string, { id = 'link-2', withSecret = true } = {}) {
-    const salt = newSalt()
-    const batch = writeBatch(db)
-    batch.set(doc(db, `${DECK}/invites/${id}`), { createdBy: uid, createdAt: serverTimestamp() })
-    if (withSecret) {
-      batch.set(doc(db, `${DECK}/inviteSecrets/${id}`), {
-        salt,
-        hash: Bytes.fromUint8Array(await hashInviteCode(salt, CODE)),
-      })
-    }
-    return batch.commit()
-  }
+  const addSelf = (db: Firestore, uid: string, guestUids: unknown = arrayUnion(uid)) =>
+    updateDoc(doc(db, DECK), { ...cardStamp(uid), guestUids })
 
   beforeEach(async () => {
     await seedCard()
     await seedIndex()
   })
 
-  it('lets a guest join with the password and their name, then read and edit the deck', async () => {
-    await seedLink()
-    await assertFails(getDoc(doc(guest(), DECK)))
-    await assertSucceeds(join(guest(), GUEST))
+  it('lets a guest open the link, read and edit the deck, with no password', async () => {
     await assertSucceeds(getDoc(doc(guest(), DECK)))
     await assertSucceeds(getDoc(doc(guest(), INDEX)))
     await assertSucceeds(setDoc(doc(guest(), `${DECK}/boxes/box-9`), boxDoc(1, {}, GUEST)))
     await assertSucceeds(updateDoc(doc(guest(), DECK), { title: 'Our talk', ...cardStamp(GUEST) }))
   })
 
-  it('lets the same link and password be used again, by more devices and more people', async () => {
-    await seedLink()
-    await assertSucceeds(join(guest(), GUEST))
-    await assertSucceeds(join(guestAs(GUEST2), GUEST2, { name: 'Sam' }))
-    await assertSucceeds(join(guestAs('guest3-uid'), 'guest3-uid', { name: 'Robin' }))
+  it('lets a guest add their own device to the card, once', async () => {
+    await assertSucceeds(addSelf(guest(), GUEST))
+    await assertFails(addSelf(guest(), GUEST, [GUEST, GUEST]))
+    await assertSucceeds(addSelf(guestAs(GUEST2), GUEST2))
   })
 
-  it('lets a device delete its join record, so the password isn’t kept', async () => {
-    await seedLink()
-    await assertSucceeds(join(guest(), GUEST))
-    await assertSucceeds(deleteDoc(doc(guest(), `${DECK}/joins/${GUEST}`)))
-    await assertFails(deleteDoc(doc(guestAs(GUEST2), `${DECK}/guests/${GUEST}`)))
+  it('refuses a guest adding anyone else, or removing anyone', async () => {
+    await assertFails(addSelf(guest(), GUEST, arrayUnion('someone-else')))
+    await assertFails(addSelf(guest(), GUEST, arrayUnion(GUEST, 'someone-else')))
+    await seedCard({ guestUids: [GUEST2] })
+    await assertFails(addSelf(guest(), GUEST, [GUEST]))
+    await assertFails(addSelf(guest(), GUEST, []))
   })
 
-  it('never lets anyone read the password’s hash or a join record', async () => {
-    await seedLink()
-    await assertSucceeds(join(guest(), GUEST))
-    for (const db of [owner(), editor(), guest(), stranger(), anonymous()]) {
-      await assertFails(getDoc(doc(db, SECRET)))
-      await assertFails(getDocs(collection(db, `${DECK}/inviteSecrets`)))
-      await assertFails(getDoc(doc(db, `${DECK}/joins/${GUEST}`)))
-      await assertFails(getDocs(collection(db, `${DECK}/joins`)))
-    }
+  it('refuses a Google account putting itself on the card as a guest', async () => {
+    await assertFails(addSelf(stranger(), STRANGER.uid))
+    await assertFails(addSelf(anonymous(), 'nobody'))
   })
 
-  it('refuses a wrong password', async () => {
-    await seedLink()
-    await assertFails(join(guest(), GUEST, { code: 'ZZZZZZZZZZZZZZZZ' }))
-    await assertFails(join(guest(), GUEST, { code: CODE.toLowerCase() }))
-    await assertFails(join(guest(), GUEST, { code: `${CODE}0` }))
-    await assertSucceeds(join(guest(), GUEST))
-  })
-
-  it('refuses a link that was reset or turned off', async () => {
-    await seedLink()
-    const db = owner()
-    const batch = writeBatch(db)
-    batch.delete(doc(db, `${DECK}/invites/${LINK}`))
-    batch.delete(doc(db, SECRET))
-    await assertSucceeds(batch.commit())
-    await assertFails(join(guest(), GUEST))
-  })
-
-  it('refuses the password of another link, and another deck’s link', async () => {
-    await seedLink()
-    await seedLink('link-other', 'ABCDEFGHJKMNPQRS')
-    await assertFails(join(guest(), GUEST, { linkId: 'link-other' }))
-    await assertSucceeds(join(guest(), GUEST, { linkId: 'link-other', code: 'ABCDEFGHJKMNPQRS' }))
-  })
-
-  it('refuses joining a deck in the Trash', async () => {
-    await seedCard({ trashed: true })
-    await seedLink()
-    await assertFails(join(guest(), GUEST))
-  })
-
-  it('refuses joining without a name, or with one that isn’t a single short line', async () => {
-    await seedLink()
-    for (const name of ['', '   ', 'x'.repeat(41), 'two\nlines', 42]) {
-      await assertFails(join(guest(), GUEST, { name }))
-    }
-  })
-
-  it('refuses a join that leaves out any of its three writes', async () => {
-    await seedLink()
-    for (const parts of [['join', 'guest'], ['join', 'card'], ['guest', 'card'], ['card'], ['guest']] as Part[][]) {
-      await assertFails(join(guest(), GUEST, { parts }))
-    }
-    await assertSucceeds(join(guest(), GUEST))
-  })
-
-  it('lets a guest add only themselves to the card', async () => {
-    await seedLink()
-    await assertFails(join(guest(), GUEST, { guestUids: arrayUnion('someone-else') }))
-    await assertFails(join(guest(), GUEST, { guestUids: arrayUnion(GUEST, 'someone-else') }))
-    await assertFails(join(guest(), GUEST, { guestUids: [] }))
-  })
-
-  it('refuses a Google account or a signed-out visitor joining as a guest', async () => {
-    await seedLink()
-    await assertFails(join(stranger(), STRANGER.uid))
-    await assertFails(join(anonymous(), 'nobody'))
-  })
-
-  it('refuses a guest who skips the password and adds themselves', async () => {
-    await seedLink()
-    await assertFails(updateDoc(doc(guest(), DECK), { ...cardStamp(GUEST), guestUids: arrayUnion(GUEST) }))
-    await assertFails(
-      setDoc(doc(guest(), `${DECK}/guests/${GUEST}`), { inviteId: LINK, name: 'Sam', joinedAt: serverTimestamp() }),
-    )
-  })
-
-  it('refuses a removed guest using a join record left behind', async () => {
-    await seedLink()
-    await assertSucceeds(join(guest(), GUEST))
-    // The owner removes the guest's device, but its join record somehow stayed.
-    const db = owner()
-    const batch = writeBatch(db)
-    batch.update(doc(db, DECK), { guestUids: [], ...cardStamp(OWNER.uid) })
-    batch.delete(doc(db, `${DECK}/guests/${GUEST}`))
-    await assertSucceeds(batch.commit())
-    const g = guest()
-    const back = writeBatch(g)
-    back.set(doc(g, `${DECK}/guests/${GUEST}`), { inviteId: LINK, name: 'Sam', joinedAt: serverTimestamp() })
-    back.update(doc(g, DECK), { ...cardStamp(GUEST), guestUids: arrayUnion(GUEST) })
-    await assertFails(back.commit())
-  })
-
-  it('lets a removed guest join again while the link is on, and not once it is reset', async () => {
-    await seedLink()
-    await assertSucceeds(join(guest(), GUEST))
-    const db = owner()
-    const remove = writeBatch(db)
-    remove.update(doc(db, DECK), { guestUids: [], ...cardStamp(OWNER.uid) })
-    remove.delete(doc(db, `${DECK}/guests/${GUEST}`))
-    remove.delete(doc(db, `${DECK}/joins/${GUEST}`))
-    await assertSucceeds(remove.commit())
-    await assertSucceeds(join(guest(), GUEST))
-
-    const reset = writeBatch(db)
-    reset.update(doc(db, DECK), { guestUids: [], ...cardStamp(OWNER.uid) })
-    reset.delete(doc(db, `${DECK}/guests/${GUEST}`))
-    reset.delete(doc(db, `${DECK}/joins/${GUEST}`))
-    reset.delete(doc(db, `${DECK}/invites/${LINK}`))
-    reset.delete(doc(db, SECRET))
-    await assertSucceeds(reset.commit())
-    await assertFails(join(guest(), GUEST))
-  })
-
-  it('lets guests edit like editors, but not change who the deck is shared with', async () => {
+  it('lets guests edit like everyone else, but not change who is listed or trash the deck', async () => {
     await seedCard({ editorEmails: [EDITOR.email], guestUids: [GUEST, GUEST2] })
     const db = guest()
     await assertSucceeds(updateDoc(doc(db, DECK), { title: 'Renamed', ...cardStamp(GUEST) }))
     await assertFails(updateDoc(doc(db, DECK), { editorEmails: [], ...cardStamp(GUEST) }))
-    await assertFails(updateDoc(doc(db, DECK), { linkAccess: 'view', ...cardStamp(GUEST) }))
     await assertFails(updateDoc(doc(db, DECK), { trashed: true, ...cardStamp(GUEST) }))
     await assertFails(updateDoc(doc(db, DECK), { guestUids: [GUEST], ...cardStamp(GUEST) }))
     await assertSucceeds(getDocs(collection(db, `${DECK}/versions`)))
@@ -1168,119 +1050,77 @@ describe('guests with the guest link', () => {
     }
   })
 
-  it('lets the owner remove guests but never add one', async () => {
+  it('lets the owner take guests off the card but never add one', async () => {
     await seedCard({ guestUids: [GUEST, GUEST2] })
     await assertFails(updateDoc(doc(owner(), DECK), { guestUids: [GUEST, GUEST2, 'new-uid'], ...cardStamp(OWNER.uid) }))
     await assertFails(updateDoc(doc(editor(), DECK), { guestUids: [GUEST2], ...cardStamp(EDITOR.uid) }))
     await assertSucceeds(updateDoc(doc(owner(), DECK), { guestUids: [GUEST2], ...cardStamp(OWNER.uid) }))
-    await assertFails(getDoc(doc(guest(), DECK)))
-    await assertFails(setDoc(doc(guest(), `${DECK}/boxes/box-9`), boxDoc(1, {}, GUEST)))
-    await assertSucceeds(getDoc(doc(guestAs(GUEST2), DECK)))
   })
 
-  it('lets a guest find their decks, and only theirs', async () => {
-    await seedCard({ guestUids: [GUEST] })
-    await assertSucceeds(getDocs(query(collection(guest(), 'decks'), where('guestUids', 'array-contains', GUEST))))
-    await assertFails(getDocs(query(collection(guest(), 'decks'), where('guestUids', 'array-contains', GUEST2))))
-    await assertFails(getDocs(query(collection(guestAs(GUEST2), 'decks'), where('guestUids', 'array-contains', GUEST))))
-  })
-
-  it('caps guests at 30 devices', async () => {
+  it('caps the card at 30 guest devices', async () => {
     await seedCard({ guestUids: Array.from({ length: 30 }, (_, i) => `g${i}`) })
-    await seedLink()
-    await assertFails(join(guest(), GUEST))
+    await assertFails(addSelf(guest(), GUEST))
+    await assertSucceeds(setDoc(doc(guest(), `${DECK}/boxes/box-9`), boxDoc(1, {}, GUEST)))
   })
 
-  it('lets only the owner make a guest link, always with its secret', async () => {
-    await seedCard({ guestUids: [GUEST] })
-    await assertFails(makeLink(editor(), EDITOR.uid))
-    await assertFails(makeLink(guest(), GUEST))
-    await assertFails(makeLink(stranger(), STRANGER.uid))
-    await assertFails(makeLink(owner(), OWNER.uid, { withSecret: false }))
-    await assertSucceeds(makeLink(owner(), OWNER.uid))
-  })
-
-  it('refuses a secret with a weak salt, a wrong-size hash or extra fields, and never lets it change', async () => {
-    const db = owner()
-    const write = (secret: Record<string, unknown>) => {
-      const batch = writeBatch(db)
-      batch.set(doc(db, `${DECK}/invites/link-3`), { createdBy: OWNER.uid, createdAt: serverTimestamp() })
-      batch.set(doc(db, `${DECK}/inviteSecrets/link-3`), {
-        salt: newSalt(),
-        hash: Bytes.fromUint8Array(new Uint8Array(32)),
-        ...secret,
-      })
-      return batch.commit()
+  it('keeps the old guest link’s records closed to everyone', async () => {
+    await seed({
+      [`${DECK}/invites/link-1`]: { createdBy: OWNER.uid, createdAt: minutesAgo(5) },
+      [`${DECK}/inviteSecrets/link-1`]: { salt: 'x', hash: Bytes.fromUint8Array(new Uint8Array(32)) },
+      [`${DECK}/guests/${GUEST}`]: { inviteId: 'link-1', name: 'Sam', joinedAt: minutesAgo(5) },
+    })
+    for (const db of [owner(), guest(), stranger()]) {
+      for (const path of ['invites/link-1', 'inviteSecrets/link-1', `joins/${GUEST}`, `guests/${GUEST}`]) {
+        await assertFails(getDoc(doc(db, `${DECK}/${path}`)))
+      }
     }
-    await assertFails(write({ salt: 'short' }))
-    await assertFails(write({ hash: Bytes.fromUint8Array(new Uint8Array(16)) }))
-    await assertFails(write({ proof: CODE }))
-    await assertSucceeds(write({}))
-    await assertFails(updateDoc(doc(db, `${DECK}/inviteSecrets/link-3`), { salt: newSalt() }))
-  })
-
-  it('lets members see the link and guests, and only the owner remove them', async () => {
-    await seedLink()
-    await assertSucceeds(join(guest(), GUEST))
-    for (const db of [owner(), editor(), guest()]) {
-      await assertSucceeds(getDocs(collection(db, `${DECK}/invites`)))
-      await assertSucceeds(getDocs(collection(db, `${DECK}/guests`)))
-    }
-    await assertFails(getDocs(collection(stranger(), `${DECK}/invites`)))
-    await assertFails(getDocs(collection(stranger(), `${DECK}/guests`)))
-    await assertFails(deleteDoc(doc(guest(), `${DECK}/guests/${GUEST}`)))
-    await assertFails(deleteDoc(doc(editor(), `${DECK}/invites/${LINK}`)))
-    await assertFails(deleteDoc(doc(editor(), SECRET)))
-    await assertFails(deleteDoc(doc(editor(), `${DECK}/joins/${GUEST}`)))
-
-    // What removeGuest writes.
-    const db = owner()
-    const batch = writeBatch(db)
-    batch.update(doc(db, DECK), { guestUids: [], ...cardStamp(OWNER.uid) })
-    batch.delete(doc(db, `${DECK}/guests/${GUEST}`))
-    batch.delete(doc(db, `${DECK}/joins/${GUEST}`))
-    await assertSucceeds(batch.commit())
-    await assertFails(getDoc(doc(guest(), DECK)))
+    await assertFails(setDoc(doc(guest(), `${DECK}/guests/${GUEST}`), { name: 'Sam' }))
+    await assertFails(setDoc(doc(owner(), `${DECK}/invites/link-2`), { createdBy: OWNER.uid }))
   })
 })
 
 describe('who is online', () => {
-  const GUEST = 'guest-uid'
   const PRESENCE = (uid: string) => `${DECK}/presence/${uid}`
   /** A Google account's sign-in carries its name. */
   const named = (user: { uid: string; email: string }, name: string): Firestore =>
     env
       .authenticatedContext(user.uid, { email: user.email, email_verified: true, name })
       .firestore() as unknown as Firestore
-  const guest = (): Firestore =>
-    env.authenticatedContext(GUEST, { firebase: { sign_in_provider: 'anonymous' } }).firestore() as unknown as Firestore
   const here = (db: Firestore, uid: string, name: unknown, role: unknown, extra: Record<string, unknown> = {}) =>
     setDoc(doc(db, PRESENCE(uid)), { name, role, seenAt: serverTimestamp(), ...extra })
 
   beforeEach(async () => {
-    await seedCard({ guestUids: [GUEST] })
-    await seed({ [`${DECK}/guests/${GUEST}`]: { inviteId: 'link-1', name: 'Sam', joinedAt: minutesAgo(5) } })
+    await seedCard()
   })
 
-  it('lets each member say they are here, under their own name and role', async () => {
+  it('lets everyone with the link say they are here, under their own name and role', async () => {
     await assertSucceeds(here(named(OWNER, 'Olivia Owner'), OWNER.uid, 'Olivia Owner', 'owner'))
     await assertSucceeds(here(named(EDITOR, 'Pat Pal'), EDITOR.uid, 'Pat Pal', 'editor'))
+    await assertSucceeds(here(named(STRANGER, 'Stan'), STRANGER.uid, 'Stan', 'editor'))
     await assertSucceeds(here(guest(), GUEST, 'Sam', 'guest'))
     // Again, as the half-minute beat does.
     await assertSucceeds(here(guest(), GUEST, 'Sam', 'guest'))
   })
 
-  it('uses the email when the account has no name', async () => {
+  it('uses the email when a Google account has no name', async () => {
     await assertSucceeds(here(editor(), EDITOR.uid, EDITOR.email, 'editor'))
     await assertFails(here(editor(), EDITOR.uid, 'Pat Pal', 'editor'))
   })
 
-  it('refuses another name, another role or another person’s record', async () => {
+  it('refuses another name for a Google account, another role or another person’s record', async () => {
     await assertFails(here(named(EDITOR, 'Pat Pal'), EDITOR.uid, 'Olivia Owner', 'editor'))
     await assertFails(here(named(EDITOR, 'Pat Pal'), EDITOR.uid, 'Pat Pal', 'owner'))
-    await assertFails(here(guest(), GUEST, 'Olivia Owner', 'guest'))
+    await assertFails(here(named(EDITOR, 'Pat Pal'), EDITOR.uid, 'Pat Pal', 'guest'))
     await assertFails(here(guest(), GUEST, 'Sam', 'editor'))
+    await assertFails(here(guest(), GUEST, 'Sam', 'owner'))
     await assertFails(here(named(EDITOR, 'Pat Pal'), OWNER.uid, 'Pat Pal', 'editor'))
+  })
+
+  it('takes the name a guest gave, if it is one short line', async () => {
+    await assertSucceeds(here(guest(), GUEST, 'Robin', 'guest'))
+    for (const name of ['', '   ', 'x'.repeat(41), 'two\nlines', 42]) {
+      await assertFails(here(guest(), GUEST, name, 'guest'))
+    }
   })
 
   it('refuses a made-up time or extra fields', async () => {
@@ -1291,21 +1131,19 @@ describe('who is online', () => {
     await assertFails(here(db, OWNER.uid, 'Olivia Owner', 'owner', { photo: 'x' }))
   })
 
-  it('refuses anyone who isn’t a member, and a deck in the Trash', async () => {
-    await assertFails(here(named(STRANGER, 'Stan'), STRANGER.uid, 'Stan', 'editor'))
+  it('refuses a visitor who isn’t signed in, and a deck in the Trash', async () => {
     await assertFails(here(anonymous(), 'nobody', 'Nobody', 'guest'))
-    await seedCard({ guestUids: [GUEST], linkAccess: 'view' })
-    await assertFails(here(named(STRANGER, 'Stan'), STRANGER.uid, 'Stan', 'editor'))
-    await seedCard({ guestUids: [GUEST], trashed: true })
+    await seedCard({ trashed: true })
     await assertFails(here(named(OWNER, 'Olivia Owner'), OWNER.uid, 'Olivia Owner', 'owner'))
+    await assertFails(here(guest(), GUEST, 'Sam', 'guest'))
   })
 
-  it('shows members who is here, and nobody else', async () => {
+  it('shows everyone with the link who is here, and nobody signed out', async () => {
     await assertSucceeds(here(guest(), GUEST, 'Sam', 'guest'))
-    for (const db of [owner(), editor(), guest()]) await assertSucceeds(getDocs(collection(db, `${DECK}/presence`)))
-    await assertFails(getDocs(collection(stranger(), `${DECK}/presence`)))
-    await seedCard({ guestUids: [GUEST], linkAccess: 'view' })
-    await assertFails(getDocs(collection(stranger(), `${DECK}/presence`)))
+    for (const db of [owner(), editor(), stranger(), guest()]) {
+      await assertSucceeds(getDocs(collection(db, `${DECK}/presence`)))
+    }
+    await assertFails(getDocs(collection(anonymous(), `${DECK}/presence`)))
   })
 
   it('lets each person clear their own record, and the owner clear anyone’s', async () => {
@@ -1316,18 +1154,10 @@ describe('who is online', () => {
     await assertSucceeds(deleteDoc(doc(guest(), PRESENCE(GUEST))))
     await assertSucceeds(deleteDoc(doc(owner(), PRESENCE(EDITOR.uid))))
   })
-
-  it('stops a removed guest saying they are here', async () => {
-    await seedCard({ guestUids: [] })
-    await assertFails(here(guest(), GUEST, 'Sam', 'guest'))
-  })
 })
 
 describe('images', () => {
   const IMAGE = `${DECK}/images/img-1`
-  const GUEST = 'guest-uid'
-  const guest = (): Firestore =>
-    env.authenticatedContext(GUEST, { firebase: { sign_in_provider: 'anonymous' } }).firestore() as unknown as Firestore
   const imageDoc = (uid = OWNER.uid, overrides: Record<string, unknown> = {}, size = 1000) => ({
     schemaVersion: SCHEMA_VERSION,
     revision: 1,
@@ -1340,14 +1170,14 @@ describe('images', () => {
     ...overrides,
   })
 
-  it('lets the owner, editors and guests add one, and nobody else', async () => {
-    await seedCard({ guestUids: [GUEST] })
+  it('lets anyone signed in with the link add one, and nobody signed out', async () => {
+    await seedCard()
     await assertSucceeds(setDoc(doc(owner(), IMAGE), imageDoc()))
     await assertSucceeds(setDoc(doc(editor(), `${DECK}/images/img-2`), imageDoc(EDITOR.uid)))
     await assertSucceeds(setDoc(doc(guest(), `${DECK}/images/img-3`), imageDoc(GUEST)))
-    await assertFails(setDoc(doc(stranger(), `${DECK}/images/img-4`), imageDoc(STRANGER.uid)))
+    await assertSucceeds(setDoc(doc(stranger(), `${DECK}/images/img-4`), imageDoc(STRANGER.uid)))
     await assertFails(setDoc(doc(anonymous(), `${DECK}/images/img-5`), imageDoc('nobody')))
-    await assertFails(setDoc(doc(unverified(), `${DECK}/images/img-6`), imageDoc('sneaky-uid')))
+    await assertFails(setDoc(doc(guest(), `${DECK}/images/img-6`), imageDoc(STRANGER.uid)))
   })
 
   it('adds none to a deck in the Trash', async () => {
@@ -1356,11 +1186,12 @@ describe('images', () => {
   })
 
   it('lets whoever may read the deck see its images', async () => {
-    await seedCard({ linkAccess: 'view' })
-    await seed({ [IMAGE]: { ...imageDoc(), updatedAt: minutesAgo(1) } })
-    await assertSucceeds(getDoc(doc(anonymous(), IMAGE)))
-    await assertSucceeds(getDoc(doc(editor(), IMAGE)))
     await seedCard()
+    await seed({ [IMAGE]: { ...imageDoc(), updatedAt: minutesAgo(1) } })
+    await assertSucceeds(getDoc(doc(guest(), IMAGE)))
+    await assertSucceeds(getDoc(doc(stranger(), IMAGE)))
+    await assertFails(getDoc(doc(anonymous(), IMAGE)))
+    await seedCard({ trashed: true })
     await assertFails(getDoc(doc(stranger(), IMAGE)))
     await assertFails(getDocs(collection(owner(), `${DECK}/images`)))
   })

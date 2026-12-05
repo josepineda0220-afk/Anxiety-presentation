@@ -3,13 +3,34 @@
  * through the sync engine. This module and the Firebase SDK load in their own chunk after the first
  * paint (see main.tsx).
  */
-import { doc, increment, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { arrayUnion, doc, increment, onSnapshot, serverTimestamp, updateDoc } from 'firebase/firestore'
 import type { Section } from '../data/sections'
 import { useDeck, type TextBox } from '../deck/deckStore'
 import { SyncEngine, type ConflictChoice, type LocalDeck } from './engine'
-import { currentUid, getFirebase, signInWithGoogle, signOutUser, watchUser, type SignInResult } from './firebase'
+import {
+  currentUid,
+  getFirebase,
+  setGuestName,
+  signInAsGuest,
+  signInWithGoogle,
+  signOutUser,
+  watchUser,
+  type AuthUser,
+  type SignInResult,
+} from './firebase'
 import { createFirestoreTransport, type SavedVersion } from './firestoreTransport'
-import { boxToData, cardFromDoc, partKey, roleIn, sectionToData, snapshotToDeck, type DeckSnapshot } from './schema'
+import {
+  LIMITS,
+  boxToData,
+  cardFromDoc,
+  cleanName,
+  partKey,
+  roleIn,
+  sectionToData,
+  snapshotToDeck,
+  type DeckCard,
+  type DeckSnapshot,
+} from './schema'
 import { useSession } from './session'
 import { useSyncStatus } from './syncStatus'
 import { useModel } from '../model/modelStore'
@@ -118,6 +139,16 @@ export async function signIn(): Promise<SignInResult> {
   return signInWithGoogle()
 }
 
+/** Keeps the name a guest gives, and shows it at once (signing in doesn't announce a new name). */
+export async function nameGuest(name: string): Promise<boolean> {
+  const clean = cleanName(name)
+  if (!clean) return false
+  await setGuestName(clean)
+  const user = useSession.getState().user
+  if (user?.isGuest) useSession.setState({ user: { ...user, name: clean, named: true } })
+  return true
+}
+
 /** Saves what is waiting (for a few seconds at most), then signs out. */
 export async function signOut(): Promise<void> {
   await engine?.flushNow()
@@ -130,9 +161,28 @@ export async function signOut(): Promise<void> {
 const EDITED_EVERY_MS = 2 * 60_000
 
 /**
- * Opens a deck: follows its card, loads its slides and, for its owner and editors, saves their
- * changes. Opening it again after the signed-in person changes picks up their new rights. Returns
- * a function that closes it.
+ * Puts the person on a deck's card the first time they open it by its link, so it shows in their
+ * decks: a Google account by its email, a guest's device by its uid. A full list just leaves them off.
+ */
+function addSelfToCard(card: DeckCard, user: AuthUser) {
+  const db = getFirebase()?.db
+  if (!db || card.trashed || card.ownerUid === user.uid) return
+  const stamp = { revision: increment(1), updatedAt: serverTimestamp(), updatedBy: user.uid }
+  let change: Record<string, unknown> | null = null
+  if (user.isGuest) {
+    if (!card.guestUids.includes(user.uid) && card.guestUids.length < LIMITS.guests)
+      change = { guestUids: arrayUnion(user.uid) }
+  } else if (user.email) {
+    if (!card.editorEmails.includes(user.email) && card.editorEmails.length < LIMITS.editors)
+      change = { editorEmails: arrayUnion(user.email) }
+  }
+  if (change) updateDoc(doc(db, 'decks', card.id), { ...change, ...stamp }).catch(() => {})
+}
+
+/**
+ * Opens a deck: follows its card, loads its slides and saves the changes of whoever has opened it
+ * by its link. Someone who isn't signed in is signed in as a guest first. Opening it again after the
+ * signed-in person changes picks up their new rights. Returns a function that closes it.
  */
 export function openDeck(deckId: string): () => void {
   const firebase = getFirebase()
@@ -198,10 +248,20 @@ export function openDeck(deckId: string): () => void {
     }
   }
 
+  /** Once per account, once the card is here and a guest has given their name. */
+  let added: string | null = null
+  const addSelf = () => {
+    const { card, user } = useSession.getState()
+    if (!card || !user || added === user.uid || (user.isGuest && !user.named)) return
+    added = user.uid
+    addSelfToCard(card, user)
+  }
+
   /** Applies the card and the signed-in person's rights to the deck. */
   const applyAccess = () => {
     const { card, user } = useSession.getState()
     if (!card) return
+    addSelf()
     const role = roleIn(card, user)
     const canEdit = role !== 'viewer' && !card.trashed
     useSession.setState({ role })
@@ -270,23 +330,50 @@ export function openDeck(deckId: string): () => void {
     )
   }
 
+  // Anyone with the link may edit, but every edit needs an account to stamp it with, so someone who
+  // isn't signed in becomes a guest on this device.
+  let closed = false
+  const signInGuest = () => {
+    void signInAsGuest().then((result) => {
+      if (closed || result === 'ok') return
+      useSession.setState({
+        deckStatus: 'error',
+        deckProblem:
+          result === 'offline'
+            ? 'You’re offline. Connect to the internet, then try again.'
+            : 'Opening the deck didn’t work. Try again in a moment.',
+      })
+    })
+  }
+
   // Signing in or out changes what this person may read, so the card is followed afresh. The
   // slides keep loading if they already were.
   let uid = useSession.getState().user?.uid ?? null
-  let authKnown = useSession.getState().auth !== 'loading'
-  if (authKnown) watchCard()
-  const stopAuth = useSession.subscribe((state) => {
-    const nextUid = state.user?.uid ?? null
-    if (state.auth === 'loading') return
+  let authKnown = false
+  const onAuth = (auth: string, nextUid: string | null) => {
+    if (auth === 'loading') return
+    if (auth === 'signedOut') {
+      // Once per sign-out: the session changes for other reasons while the guest signs in.
+      if (!authKnown || uid !== null) signInGuest()
+      authKnown = true
+      uid = null
+      return
+    }
     if (!authKnown || nextUid !== uid) {
       authKnown = true
       uid = nextUid
       if (useSession.getState().deckStatus !== 'ready' || !stopEngine) watchCard()
       else applyAccess()
     }
+  }
+  onAuth(useSession.getState().auth, uid)
+  const stopAuth = useSession.subscribe((state) => {
+    onAuth(state.auth, state.user?.uid ?? null)
+    addSelf()
   })
 
   return () => {
+    closed = true
     stopAuth()
     stopCard()
     showModel(null)

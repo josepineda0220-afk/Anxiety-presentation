@@ -11,6 +11,7 @@ import {
   signInAnonymously,
   signInWithPopup,
   signOut,
+  updateProfile,
   type Auth,
 } from 'firebase/auth'
 import { connectFirestoreEmulator, initializeFirestore, type Firestore } from 'firebase/firestore'
@@ -75,10 +76,13 @@ export interface AuthUser {
   name: string
   photoUrl: string | null
   /**
-   * An anonymous account, made to join a deck through its guest link, one per device. Guests can
-   * edit the decks they joined and nothing else: without a verified email the rules let them create nothing.
+   * An anonymous account, made when someone without a Google sign-in opens a deck's link, one per
+   * device. Guests edit the decks whose links they have, and nothing else: without a verified email
+   * the rules let them create nothing.
    */
   isGuest: boolean
+  /** Whether a guest has told us their name yet. Google accounts always have one. */
+  named: boolean
 }
 
 /** Signs in with a Google account, in a popup. */
@@ -101,8 +105,8 @@ export async function signInWithGoogle(): Promise<SignInResult> {
 }
 
 /**
- * Signs in as a guest: an anonymous account, kept on this device like any sign-in. It has no
- * access to anything until it joins a deck with a guest link and password (see invites.ts).
+ * Signs in as a guest: an anonymous account, kept on this device like any sign-in, which can open
+ * and edit any deck whose link it has (see firestore.rules).
  */
 export async function signInAsGuest(): Promise<SignInResult> {
   const firebase = getFirebase()
@@ -116,6 +120,13 @@ export async function signInAsGuest(): Promise<SignInResult> {
     if (code === 'auth/network-request-failed') return 'offline'
     return 'unavailable'
   }
+}
+
+/** Keeps the name a guest gives on their anonymous account, for every deck they open on this device. */
+export async function setGuestName(name: string): Promise<void> {
+  const user = getFirebase()?.auth.currentUser
+  if (!user?.isAnonymous) throw new Error('Only a guest picks their own name.')
+  await updateProfile(user, { displayName: name })
 }
 
 export async function signOutUser(): Promise<void> {
@@ -135,9 +146,10 @@ export function watchUser(onChange: (user: AuthUser | null) => void): () => void
       user && {
         uid: user.uid,
         email: user.email && user.emailVerified ? user.email.toLowerCase() : null,
-        name: user.isAnonymous ? 'Guest' : user.displayName || user.email || 'Signed in',
+        name: user.isAnonymous ? user.displayName || 'Guest' : user.displayName || user.email || 'Signed in',
         photoUrl: user.photoURL,
         isGuest: user.isAnonymous,
+        named: !user.isAnonymous || !!user.displayName,
       },
     ),
   )

@@ -190,7 +190,7 @@ function AccountChip({ launched }: { launched: boolean }) {
         label="Account"
         heading={
           user.isGuest
-            ? 'Guest on this device. Leaving ends your access here; you’d need the guest link and password again.'
+            ? 'Guest on this device. If you leave, open a deck’s link again to get back to it.'
             : (user.email ?? user.name ?? undefined)
         }
         items={[
@@ -272,7 +272,7 @@ function DeckLibrary({
   onGone: (deckId: string) => void
 }) {
   const user = useSession((s) => s.user)
-  // Guests edit the decks they were invited to, and make, import and copy nothing.
+  // Guests edit the decks whose links they opened, and make, import and copy nothing.
   const guest = !!user?.isGuest
   const [actionProblem, setProblem] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -363,7 +363,7 @@ function DeckLibrary({
       {!decks && !problem && <p className="decks-hint">Loading your decks…</p>}
       {decks && (
         <div className="decks-scroll">
-          {guest && shared.length === 0 && <p className="decks-hint">No decks here. Open a guest link to join one.</p>}
+          {guest && shared.length === 0 && <p className="decks-hint">No decks here. Open a deck’s link to edit it.</p>}
           {!guest && owned.length === 0 && (
             <p className="decks-hint">No decks yet. Make a new one, or import a .deck file.</p>
           )}
@@ -415,12 +415,12 @@ function DeckLibrary({
                     onLaunch={onLaunch}
                     onGone={onGone}
                     actions={[
-                      // Guests can only export: no sharing, and no copies (a copy is a new deck).
+                      { label: 'Share', onSelect: () => setDialog({ kind: 'share', deckId: card.id }) },
                       { label: 'Export', disabled: !!busy, onSelect: () => void exportDeck(card) },
+                      // Guests make no copies: a copy is a new deck.
                       ...(guest
                         ? []
                         : [
-                            { label: 'Sharing', onSelect: () => setDialog({ kind: 'share', deckId: card.id }) },
                             {
                               label: 'Make a copy',
                               disabled: !!busy,
@@ -493,14 +493,7 @@ function DeckLibrary({
               onSubmit={async (title) => (await loadLibrary()).updateCard(dialog.card.id, { title })}
             />
           )}
-          {shareCard && (
-            <ShareDialog
-              key="share"
-              card={shareCard}
-              isOwner={shareCard.ownerUid === user?.uid}
-              onClose={() => setDialog(null)}
-            />
-          )}
+          {shareCard && <ShareDialog key="share" card={shareCard} onClose={() => setDialog(null)} />}
         </AnimatePresence>,
         document.body,
       )}
@@ -542,8 +535,6 @@ function DeckItem({
   const sharing = [
     card.editorEmails.length > 0 && `${card.editorEmails.length} editor${card.editorEmails.length === 1 ? '' : 's'}`,
     card.guestUids.length > 0 && `${card.guestUids.length} guest${card.guestUids.length === 1 ? '' : 's'}`,
-    card.linkAccess === 'view' && 'link: view',
-    card.linkAccess === 'copy' && 'link: view & copy',
   ].filter(Boolean)
 
   return (

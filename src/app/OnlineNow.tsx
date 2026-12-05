@@ -29,17 +29,19 @@ function hueOf(key: string): number {
 }
 
 /**
- * Who else has the deck open, for its members. Keeps this member's own presence while the deck is
+ * Who else has the deck open, for everyone editing it. Keeps this person's own presence while the deck is
  * open (see sync/presence.ts), and returns the others.
  */
 function useOnlineOthers(): OnlinePerson[] {
   const deckId = useSession((s) => (s.deckStatus === 'ready' && !s.card?.trashed ? s.deckId : null))
   const role = useSession((s) => s.role)
   const uid = useSession((s) => s.user?.uid)
+  // A guest shows once they have given their name.
+  const named = useSession((s) => !!s.user?.named)
   const [people, setPeople] = useState<OnlinePerson[]>([])
 
   useEffect(() => {
-    if (!deckId || !uid || role === 'viewer') return
+    if (!deckId || !uid || !named || role === 'viewer') return
     let stop = () => {}
     let stopped = false
     void loadPresence().then(({ watchPresence }) => {
@@ -50,7 +52,7 @@ function useOnlineOthers(): OnlinePerson[] {
       stop()
       setPeople([])
     }
-  }, [deckId, role, uid])
+  }, [deckId, role, uid, named])
 
   return people
 }
